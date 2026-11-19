@@ -281,3 +281,19 @@ export const generateJabatanExportFn = async (
   const response = await api2.post('/jabatan/export', payload);
   return response.data;
 };
+
+/** Cetak laporan Container di background — lihat generateGroupbiayaextraReportFn. */
+export const generateContainerReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/container/report', payload);
+  return response.data;
+};
+
+/** Export Excel Container di background — lihat generateAlatbayarExportFn. */
+export const generateContainerExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/container/export', payload);
+  return response.data;
+};

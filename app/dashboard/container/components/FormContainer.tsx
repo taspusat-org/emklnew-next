@@ -35,7 +35,9 @@ const FormContainer = ({
       required: true,
       selectedRequired: false,
       endpoint: 'parameter?grp=status+aktif',
-      label: 'status aktif',
+      label: 'STATUS AKTIF',
+      // Kunci data yang di-bootstrap page.tsx; tanpa ini LookUp selalu fetch.
+      reduxKey: 'STATUS AKTIF',
       singleColumn: true,
       pageSize: 20,
       dataToPost: 'id',
