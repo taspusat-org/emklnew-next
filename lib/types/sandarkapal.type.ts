@@ -4,9 +4,12 @@ export interface ISandarKapal {
   id: string;
   nama: string;
   keterangan: string;
-  text: string;
-  statusaktif: string;
-  order: number;
+
+  statusaktif: string; // id parameter status aktif (varchar UUID), bukan angka
+  statusaktif_text: string;
+  statusaktif_memo?: string | null; // JSON: { MEMO, SINGKATAN, WARNA, WARNATULISAN }
+
+  modifiedby?: string;
   created_at: string;
   updated_at: string;
 }

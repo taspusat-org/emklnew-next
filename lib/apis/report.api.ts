@@ -297,3 +297,19 @@ export const generateContainerExportFn = async (
   const response = await api2.post('/container/export', payload);
   return response.data;
 };
+
+/** Cetak laporan Sandar Kapal di background — lihat generateGroupbiayaextraReportFn. */
+export const generateSandarKapalReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/sandarkapal/report', payload);
+  return response.data;
+};
+
+/** Export Excel Sandar Kapal di background — lihat generateAlatbayarExportFn. */
+export const generateSandarKapalExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/sandarkapal/export', payload);
+  return response.data;
+};

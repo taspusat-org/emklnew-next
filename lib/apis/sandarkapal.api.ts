@@ -1,11 +1,10 @@
 import { GetParams } from '../types/all.type';
-import { IAllSandarKapal, ISandarKapal } from '../types/sandarkapal.type';
+import { IAllSandarKapal } from '../types/sandarkapal.type';
 import { buildQueryParams } from '../utils';
-import { api, api2 } from '../utils/AxiosInstance';
+import { api2 } from '../utils/AxiosInstance';
 import { SandarKapalInput } from '../validations/sandarkapal.validation';
-import { MenuInput } from '../validations/menu.validation';
 
-interface UpdateMenuParams {
+interface UpdateSandarKapalParams {
   id: string;
   fields: SandarKapalInput;
 }
@@ -27,86 +26,29 @@ export const getSandarKapalFn = async (
     if (signal?.aborted) {
       throw new Error('Request was cancelled');
     }
-    console.error('Error fetching data', error);
-    throw new Error('Failed to fetch data');
+    // AxiosInstance sudah mencatat network error & menampilkan offline overlay;
+    // console.error di sini memunculkan overlay merah Next.js untuk error itu.
+    throw error;
   }
 };
+
 export const deleteSandarKapalFn = async (id: string) => {
-  try {
-    const response = await api2.delete(`/sandarkapal/${id}`);
-    return response.data; // Optionally return response data if needed
-  } catch (error) {
-    console.error('Error deleting order:', error);
-    throw error; // Re-throw the error if you want to handle it in the calling function
-  }
+  const response = await api2.delete(`/sandarkapal/${id}`);
+  return response.data;
 };
-export const updateSandarKapalFn = async ({ id, fields }: UpdateMenuParams) => {
+
+export const updateSandarKapalFn = async ({
+  id,
+  fields
+}: UpdateSandarKapalParams) => {
   const response = await api2.put(`/sandarkapal/update/${id}`, fields);
   return response.data;
 };
 
 export const storeSandarKapalFn = async (fields: SandarKapalInput) => {
   const response = await api2.post(`/sandarkapal`, fields);
-
   return response.data;
 };
 
-export const exportSandarKapalFn = async (filters: any): Promise<any> => {
-  try {
-    const queryParams = buildQueryParams(filters);
-    const response = await api2.get('/sandarkapal/export', {
-      params: queryParams,
-      responseType: 'blob' // Pastikan respon dalam bentuk Blob
-    });
-
-    return response.data; // Return the Blob file from response
-  } catch (error) {
-    console.error('Error exporting data:', error);
-    throw new Error('Failed to export data');
-  }
-};
-
-// export const exportMenuFn = async (filters: any): Promise<any> => {
-//   try {
-//     const queryParams = buildQueryParams(filters);
-//     const response = await api2.get('/menu/export', {
-//       params: queryParams,
-//       responseType: 'blob' // Pastikan respon dalam bentuk Blob
-//     });
-
-//     return response.data; // Return the Blob file from response
-//   } catch (error) {
-//     console.error('Error exporting data:', error);
-//     throw new Error('Failed to export data');
-//   }
-// };
-
-// Correctly typed 'ids' and sending proper data format to the NestJS API
-// export const reportMenuBySelectFn = async (ids: { id: number }[]) => {
-//   try {
-//     // Sending the data in the correct format to the NestJS API
-//     const response = await api2.post(`/menu/report-byselect`, ids);
-
-//     return response.data; // Assuming the API returns the data properly
-//   } catch (error) {
-//     console.error('Error in sending data:', error);
-//     throw new Error('Failed to send data to the API');
-//   }
-// };
-
-// export const exportMenuBySelectFn = async (ids: { id: number }[]) => {
-//   try {
-//     const response = await api2.post('/menu/export-byselect', ids, {
-//       responseType: 'blob'
-//     });
-
-//     return response.data; // Return the Blob file from response
-//   } catch (error) {
-//     console.error('Error exporting data:', error);
-//     throw new Error('Failed to export data');
-//   }
-// };
-
-// export const updateMenuResequenceFn = async (data: any) => {
-//   await api2.put(`/menu/update-resequence`, data);
-// };
+// Print & Export memakai generateSandarKapalReportFn / generateSandarKapalExportFn
+// (lib/apis/report.api.ts) lewat useReportPdfContext.
