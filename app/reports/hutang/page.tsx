@@ -32,6 +32,7 @@ import {
 } from '@/lib/apis/print.api';
 import { exportHutangFn } from '@/lib/apis/hutang.api';
 import { HeaderPdfViewer } from '@/components/custom-ui/HeaderPdfViewer';
+import { useReportTextMode } from '@/hooks/useReportTextMode';
 interface PaperSize {
   id: number;
   name: string;
@@ -41,7 +42,17 @@ const ReportMenuPage: React.FC = () => {
   // ===== STATE =====
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [savedFilters, setSavedFilters] = useState<any>({});
-  const [savedId, setSavedId] = useState<number | null>(null);
+  // id hutangheader bertipe text (uuid v7), bukan angka — Number() di sini
+  // menghasilkan NaN dan URL export jadi /export/NaN.
+  const [savedId, setSavedId] = useState<string | null>(null);
+
+  // ===== TEXT MODE =====
+  // Tombol TEXT MODE / GRAPHIC MODE di toolbar. Hook ini yang membaca hasil
+  // renderReportWithTextMode dari sessionStorage, memutuskan tombolnya muncul
+  // atau tidak (template *TEXT.mrt ada atau tidak), dan memilih PDF mana yang
+  // tampil. Tiga baris ini satu-satunya yang perlu ditambah per modul.
+  const textMode = useReportTextMode(pdfUrl);
+  const activePdfUrl = textMode.activePdfUrl;
 
   // ===== PLUGINS =====
   const zoomPluginInstance = zoomPlugin();
@@ -63,19 +74,13 @@ const ReportMenuPage: React.FC = () => {
     }
 
     const storedId = sessionStorage.getItem('dataId');
-    if (storedId) {
-      try {
-        setSavedId(Number(storedId));
-      } catch {
-        setSavedId(null);
-      }
-    }
+    if (storedId) setSavedId(storedId);
   }, []);
 
   const handleExport = async () => {
     try {
       const exportPayload = { ...savedFilters };
-      const response = await exportHutangFn(Number(savedId), exportPayload);
+      const response = await exportHutangFn(String(savedId), exportPayload);
       const url = window.URL.createObjectURL(new Blob([response]));
       const link = document.createElement('a');
       link.href = url;
@@ -90,11 +95,11 @@ const ReportMenuPage: React.FC = () => {
   };
 
   const handleDownload = () => {
-    if (!pdfUrl) {
+    if (!activePdfUrl) {
       return;
     }
     const link = document.createElement('a');
-    link.href = pdfUrl;
+    link.href = activePdfUrl;
     link.download = `laporan_${Date.now()}.pdf`;
     document.body.appendChild(link);
     link.click();
@@ -111,7 +116,8 @@ const ReportMenuPage: React.FC = () => {
     onPrint,
     printPluginInstance, // Pass instance print
     zoomPluginInstance, // Pass instance zoom
-    pdfUrl
+    activePdfUrl,
+    textMode
   );
 
   // ===== PDF WORKER =====
@@ -228,19 +234,22 @@ const ReportMenuPage: React.FC = () => {
       </div>
       <div className="flex h-screen w-screen flex-col">
         <main className="flex-1 overflow-hidden">
-          {pdfUrl && (
+          {activePdfUrl && (
             <CustomPrintModal
               isOpen={isPrintModalOpen}
               onClose={() => setIsPrintModalOpen(false)}
-              docUrl={pdfUrl ?? ''}
+              docUrl={activePdfUrl ?? ''}
               showPages={false}
             />
           )}
 
-          {pdfUrl ? (
+          {activePdfUrl ? (
             <Worker workerUrl="/pdf.worker.min.js">
               <Viewer
-                fileUrl={pdfUrl}
+                // Dokumen berganti saat mode dipindah; tanpa key, pdf.js
+                // menahan dokumen yang lama.
+                key={activePdfUrl}
+                fileUrl={activePdfUrl}
                 defaultScale={1}
                 plugins={[
                   printPluginInstance,

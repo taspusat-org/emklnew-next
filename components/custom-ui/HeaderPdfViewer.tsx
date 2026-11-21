@@ -32,20 +32,103 @@ import {
   FaPrint,
   FaBars,
   FaTimes,
-  FaShare
+  FaShare,
+  FaFileAlt
 } from 'react-icons/fa';
 
 import { MdFullscreen } from 'react-icons/md';
 
+import CustomPrintTextModal from '@/components/custom-ui/CustomPrintText';
+import { PRINT_TEXT_MODE, downloadTextBlob } from '@/lib/apis/printAgent';
+import type { ReportTextModeViewer } from '@/hooks/useReportTextMode';
+import { cn } from '@/lib/utils';
+
 // Fungsi untuk membuat instance custom layout plugin
 // Parameter: onExport - callback dinamis untuk handle export (bisa disesuaikan per konteks/halaman)
+//
+// textMode = hasil useReportTextMode(), dioper apa adanya. Kalau tidak diisi —
+// atau template text mode modulnya tidak ada — tombol GRAPHIC MODE / TEXT MODE
+// tidak muncul dan toolbar ini berperilaku persis seperti sebelumnya. Parameter
+// baru selalu ditambah DI AKHIR dan opsional, supaya ~50 halaman report yang
+// memanggil fungsi ini secara posisional tidak perlu diubah satu baris pun.
 export const HeaderPdfViewer = (
   onExport: () => void,
   onPrint: () => void,
   printInstance: PrintPlugin,
   zoomInstance: ZoomPlugin,
-  pdfUrl?: string | null
+  pdfUrl?: string | null,
+  textMode?: ReportTextModeViewer | null
 ) => {
+  const [isPrintTextOpen, setIsPrintTextOpen] = useState(false);
+
+  // Tombol pindah mode cuma relevan kalau modulnya memang punya laporan
+  // text-mode (template *TEXT.mrt-nya ada).
+  const hasTextMode = Boolean(textMode?.available);
+  const isTextMode = hasTextMode && textMode?.mode === 'text';
+
+  /**
+   * Cetak text-mode. Tujuannya ditentukan PRINT_TEXT_MODE di printAgent.ts:
+   *   'agent'    -> buka dialog pilih printer lalu kirim RAW ke Print Agent.
+   *   'download' -> langsung unduh .txt HASIL CONVERTER untuk dicek isinya.
+   *   'original' -> unduh .txt murni Stimulsoft (tanpa converter), nama filenya
+   *                 diberi akhiran "_original" supaya bisa disandingkan dengan
+   *                 hasil mode 'download' tanpa saling menimpa.
+   */
+  const handlePrintText = async () => {
+    if (!textMode?.textUrl) {
+      alert('Laporan text mode belum tersedia');
+      return;
+    }
+
+    if (PRINT_TEXT_MODE === 'download' || PRINT_TEXT_MODE === 'original') {
+      const isOriginal = PRINT_TEXT_MODE === 'original';
+      const url = isOriginal ? textMode.originalUrl : textMode.textUrl;
+      if (!url) {
+        alert('File teks original belum tersedia');
+        return;
+      }
+
+      const baseName =
+        textMode.payload?.filename ?? `laporan_${Date.now()}.txt`;
+
+      try {
+        const res = await fetch(url);
+        const blob = await res.blob();
+        downloadTextBlob(
+          blob,
+          isOriginal
+            ? `${baseName.replace(/\.txt$/i, '')}_original.txt`
+            : baseName
+        );
+      } catch (error) {
+        console.error('Error downloading report text:', error);
+        alert('Gagal mengunduh file teks laporan');
+      }
+      return;
+    }
+
+    setIsPrintTextOpen(true);
+  };
+
+  /**
+   * SATU tombol PRINT untuk dua mode — tidak ada "Print Text" terpisah.
+   * GRAPHIC -> cetak PDF seperti biasa. TEXT -> cetak dot-matrix. Yang tampil
+   * di viewer dan yang dicetak selalu dokumen yang sama, jadi user tidak bisa
+   * salah cetak.
+   */
+  const handlePrint = () => {
+    if (isTextMode) {
+      void handlePrintText();
+      return;
+    }
+    onPrint();
+  };
+
+  // Listener Ctrl+P dipasang sekali (deps []), jadi closure-nya cepat basi.
+  // Ref ini selalu menunjuk handlePrint versi render terakhir supaya pintasan
+  // keyboard ikut mode yang sedang aktif, sama seperti tombol Print.
+  const handlePrintRef = useRef(handlePrint);
+  handlePrintRef.current = handlePrint;
   const handleSharePdf = async () => {
     if (!pdfUrl) {
       alert('PDF belum tersedia');
@@ -112,7 +195,7 @@ export const HeaderPdfViewer = (
       if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
         e.preventDefault();
         e.stopImmediatePropagation();
-        onPrint();
+        handlePrintRef.current();
         return false;
       }
     };
@@ -436,11 +519,27 @@ export const HeaderPdfViewer = (
                 <FaDownload className="text-green-600" />
                 <span>Download</span>
               </button>
+
+              {/* Pindah mode. Yang tampil di viewer ikut berubah, dan tombol
+                  Print di bawah otomatis mengikuti mode yang aktif. */}
+              {hasTextMode ? (
+                <button
+                  onClick={() => {
+                    textMode?.setMode(isTextMode ? 'grafis' : 'text');
+                    setIsMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-xs text-gray-700 transition-colors hover:bg-gray-100"
+                >
+                  <FaFileAlt className="text-slate-600" />
+                  <span>{isTextMode ? 'Graphic Mode' : 'Text Mode'}</span>
+                </button>
+              ) : null}
+
               <printInstance.Print>
                 {(props: RenderPrintProps) => (
                   <button
                     onClick={() => {
-                      onPrint();
+                      handlePrint();
                       setIsMenuOpen(false);
                     }}
                     className="flex w-full items-center gap-2 px-3 py-2 text-xs text-gray-700 transition-colors hover:bg-gray-100"
@@ -599,10 +698,54 @@ export const HeaderPdfViewer = (
                     )}
                   </Download>
 
+                  {/* Pemilih mode tampilan. Hanya muncul di modul yang memang
+                      punya laporan text-mode (template *TEXT.mrt-nya ada), dan
+                      di situ TEXT MODE yang jadi default. Yang tampil di viewer
+                      DAN yang dicetak tombol Print sama-sama ikut mode ini. */}
+                  {hasTextMode ? (
+                    <div
+                      className="flex flex-row items-center overflow-hidden rounded border border-slate-400"
+                      role="group"
+                      aria-label="Mode tampilan laporan"
+                    >
+                      <button
+                        onClick={() => textMode?.setMode('text')}
+                        aria-pressed={isTextMode}
+                        title="Tampilkan & cetak laporan text mode (dot matrix)"
+                        className={cn(
+                          'px-2 py-0.5 text-xs transition-colors lg:px-3 lg:py-1 lg:text-sm',
+                          isTextMode
+                            ? 'bg-slate-600 text-white'
+                            : 'bg-white text-slate-600 hover:bg-slate-100'
+                        )}
+                      >
+                        TEXT MODE
+                      </button>
+                      <button
+                        onClick={() => textMode?.setMode('grafis')}
+                        aria-pressed={!isTextMode}
+                        title="Tampilkan & cetak laporan grafis"
+                        className={cn(
+                          'px-2 py-0.5 text-xs transition-colors lg:px-3 lg:py-1 lg:text-sm',
+                          !isTextMode
+                            ? 'bg-slate-600 text-white'
+                            : 'bg-white text-slate-600 hover:bg-slate-100'
+                        )}
+                      >
+                        GRAPHIC MODE
+                      </button>
+                    </div>
+                  ) : null}
+
                   <printInstance.Print>
                     {(props: RenderPrintProps) => (
                       <button
-                        onClick={onPrint}
+                        onClick={handlePrint}
+                        title={
+                          isTextMode
+                            ? 'Cetak text mode ke printer dot matrix'
+                            : 'Cetak laporan grafis'
+                        }
                         className="flex flex-row items-center gap-1 rounded bg-cyan-500 px-2 py-0.5 text-white transition-colors hover:bg-cyan-700 lg:gap-2 lg:px-3 lg:py-1"
                       >
                         <FaPrint className="text-xs lg:text-sm" />
@@ -659,6 +802,18 @@ export const HeaderPdfViewer = (
                   )}
                 </EnterFullScreen>
               </div>
+
+              {/* Dialog cetak dot-matrix, hanya untuk modul yang punya
+                    laporan text-mode. Letaknya di dalam toolbar tidak
+                    berpengaruh: isinya di-portal ke document.body. */}
+              {textMode?.textUrl ? (
+                <CustomPrintTextModal
+                  isOpen={isPrintTextOpen}
+                  onClose={() => setIsPrintTextOpen(false)}
+                  textUrl={textMode.textUrl}
+                  originalUrl={textMode.originalUrl}
+                />
+              ) : null}
             </div>
           );
         }}

@@ -316,6 +316,25 @@ export const generateBankExportFn = async (
   return response.data;
 };
 
+/**
+ * Keterangan cetak TEXT-MODE (dot-matrix) yang dititipkan halaman grid ke
+ * viewer lewat sessionStorage `reportTextPayload`. Isi .txt-nya sendiri tidak
+ * ikut di sini — itu blob URL terpisah di sessionStorage `reportTextUrl`.
+ *
+ * Ukuran kertas & pitch TIDAK ada di sini: keduanya sudah jadi escape code
+ * ESC/P di dalam .txt (lihat mrt-converter), jadi viewer tidak perlu tahu.
+ */
+export interface ReportTextPayload {
+  /**
+   * Blob URL PDF grafis yang .txt ini miliknya. Viewer mencocokkannya dengan
+   * `pdfUrl` yang sedang tampil, supaya laporan modul lain — yang mungkin
+   * dicetak sebelumnya di tab yang sama — tidak ikut dianggap punya text mode.
+   */
+  pdfUrl?: string;
+  /** Nama file saat PRINT_TEXT_MODE = 'download'. */
+  filename?: string;
+}
+
 export const PDF_MIME = 'application/pdf';
 export const EXCEL_MIME =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

@@ -21,6 +21,7 @@ import { FaDownload, FaFileExport, FaPrint } from 'react-icons/fa';
 import { exportDivisiFn } from '@/lib/apis/divisi.api';
 import CustomPrintModal from '@/components/custom-ui/CustomPrint';
 import { HeaderPdfViewer } from '@/components/custom-ui/HeaderPdfViewer';
+import { useReportTextMode } from '@/hooks/useReportTextMode';
 
 const ReportMenuPage: React.FC = () => {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -68,12 +69,20 @@ const ReportMenuPage: React.FC = () => {
   const onPrint = () => {
     setIsPrintModalOpen(true);
   };
+  // Laporan Divisi tidak punya template LaporanDivisiTEXT.mrt, jadi hook ini
+  // mengembalikan available: false — tombol TEXT MODE / GRAPHIC MODE tidak
+  // muncul dan activePdfUrl tetap PDF grafisnya. Wiring-nya tetap dipasang
+  // supaya begitu templatenya dibuat, modul ini langsung ikut tanpa diubah.
+  const textMode = useReportTextMode(pdfUrl);
+  const activePdfUrl = textMode.activePdfUrl;
+
   const layoutPluginInstance = HeaderPdfViewer(
     handleExport, // Pass callback export dinamis
     onPrint,
     printPluginInstance, // Pass instance print
     zoomPluginInstance, // Pass instance zoom
-    pdfUrl
+    activePdfUrl,
+    textMode
   );
 
   useEffect(() => {
@@ -194,19 +203,20 @@ const ReportMenuPage: React.FC = () => {
       </div>
       <div className="flex h-screen w-screen flex-col">
         <main className="flex-1 overflow-hidden">
-          {pdfUrl && (
+          {activePdfUrl && (
             <CustomPrintModal
               isOpen={isPrintModalOpen}
               onClose={() => setIsPrintModalOpen(false)}
-              docUrl={pdfUrl ?? ''}
+              docUrl={activePdfUrl ?? ''}
               showPages={true}
             />
           )}
 
-          {pdfUrl ? (
+          {activePdfUrl ? (
             <Worker workerUrl="/pdf.worker.min.js">
               <Viewer
-                fileUrl={pdfUrl}
+                key={activePdfUrl}
+                fileUrl={activePdfUrl}
                 defaultScale={1}
                 plugins={[
                   printPluginInstance,
