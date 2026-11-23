@@ -29,7 +29,9 @@
  * tombol TEXT MODE muncul sendiri di viewer — tanpa mengubah kode modul.
  */
 
+import { createElement } from 'react';
 import { useCallback } from 'react';
+import { FaFileAlt } from 'react-icons/fa';
 import { useDispatch, useSelector } from 'react-redux';
 import { useAlert } from '@/lib/store/client/useAlert';
 import {
@@ -52,6 +54,20 @@ import type { TextModeOptions } from '@/components/custom-ui/CustomPrintText';
 interface ApiRows {
   data?: any[] | null;
 }
+
+/** Sepotong `customActions` milik ActionButton. */
+interface DesignerAction {
+  label: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+  className: string;
+}
+
+/**
+ * Designer template hanya tersedia saat `next dev`. Dibaca sekali di sini
+ * supaya tidak ada modul yang mengulang pemeriksaannya.
+ */
+const MODE_DEV = process.env.NODE_ENV === 'development';
 
 export interface CetakBuktiOptions {
   /** Nama modul untuk judul pesan, mis. 'Kas Gantung'. */
@@ -239,6 +255,8 @@ export function useCetakBukti(opts: CetakBuktiOptions) {
    * tab designer yang baru dibuka ikut membacanya. Isinya SAMA dengan yang
    * dipakai cetak (termasuk terbilang & tglcetak), supaya yang digambar di
    * designer memang selebar data yang sebenarnya tercetak.
+   *
+   * Hanya dipakai lewat `aksiDesigner` di bawah, yang kosong di production.
    */
   const bukaDesigner = useCallback(
     async (
@@ -274,5 +292,35 @@ export function useCetakBukti(opts: CetakBuktiOptions) {
     [alert, dispatch, graphicMrt, label, siapkanData]
   );
 
-  return { cetakBukti, bukaDesigner };
+  /**
+   * Tombol "Designer" untuk toolbar grid — HANYA saat mode dev.
+   *
+   * Mendesain template itu pekerjaan developer, bukan operator: di production
+   * tombolnya tidak boleh ada sama sekali. `process.env.NODE_ENV` di-inline
+   * saat build, jadi di production array ini konstan kosong dan tombolnya
+   * benar-benar hilang dari bundle, bukan sekadar disembunyikan CSS.
+   *
+   * Dipakai dengan spread, jadi modul tidak perlu menulis percabangan sendiri:
+   *
+   *   customActions={[ ...aksiDesigner(checkedRows, rows) ]}
+   */
+  const aksiDesigner = useCallback(
+    (
+      checkedRows: Set<string | number>,
+      rows: Array<{ id: any; nobukti?: string }>
+    ): DesignerAction[] => {
+      if (!MODE_DEV) return [];
+      return [
+        {
+          label: 'Designer',
+          icon: createElement(FaFileAlt),
+          onClick: () => void bukaDesigner(checkedRows, rows),
+          className: 'bg-slate-600 hover:bg-slate-700'
+        }
+      ];
+    },
+    [bukaDesigner]
+  );
+
+  return { cetakBukti, bukaDesigner, aksiDesigner, modeDev: MODE_DEV };
 }

@@ -57,6 +57,8 @@ const ReportDesigner = () => {
   );
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Saat menata komponen yang rapat, designer perlu lebar penuh sebentar.
+  const [pratinjauTampil, setPratinjauTampil] = useState(true);
 
   /** Dataset contoh untuk dictionary designer & pratinjau. */
   const buildDataSet = useCallback(
@@ -231,19 +233,31 @@ const ReportDesigner = () => {
         >
           Simpan ke /reports
         </button>
+        <button
+          type="button"
+          onClick={() => setPratinjauTampil((v) => !v)}
+          className="rounded border border-gray-300 bg-white px-2 py-1 text-gray-700 hover:bg-gray-50"
+        >
+          {pratinjauTampil ? 'Sembunyikan pratinjau' : 'Tampilkan pratinjau'}
+        </button>
         {!adaData ? (
-          <span className="text-amber-700">
+          <span className="text-amber-700" style={{ textTransform: 'none' }}>
             Data contoh kosong — buka designer dari tombol di grid modulnya
             supaya rincian ikut tergambar.
           </span>
         ) : (
-          <span className="text-gray-500">
+          <span className="text-gray-500" style={{ textTransform: 'none' }}>
             {reportData.length} baris data, {detailDataReport?.length ?? 0}{' '}
             rincian
           </span>
         )}
         {status ? (
-          <span className="ml-auto text-gray-600">{status}</span>
+          <span
+            className="ml-auto text-gray-600"
+            style={{ textTransform: 'none' }}
+          >
+            {status}
+          </span>
         ) : null}
       </div>
 
@@ -253,16 +267,18 @@ const ReportDesigner = () => {
           className="report min-h-0 flex-1 overflow-hidden"
           style={{ textTransform: 'none', fontSize: 'unset' }}
         />
-        <div className="flex w-[46%] min-w-[320px] flex-col border-l border-gray-300">
-          <TextModePreview
-            pages={preview?.pages ?? []}
-            linesPerPage={
-              preview?.options.linesPerPage ?? TEXT_MODE_DEFAULTS.linesPerPage
-            }
-            cpi={preview?.options.cpi ?? TEXT_MODE_DEFAULTS.cpi}
-            notice={notice}
-          />
-        </div>
+        {pratinjauTampil ? (
+          <div className="flex w-[46%] min-w-[320px] flex-col border-l border-gray-300">
+            <TextModePreview
+              pages={preview?.pages ?? []}
+              linesPerPage={
+                preview?.options.linesPerPage ?? TEXT_MODE_DEFAULTS.linesPerPage
+              }
+              cpi={preview?.options.cpi ?? TEXT_MODE_DEFAULTS.cpi}
+              notice={notice}
+            />
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -6,19 +6,17 @@
  * Yang digambar BUKAN PDF, melainkan baris yang sama persis dengan yang dirakit
  * untuk printer (lihat buildReportTextPages di CustomPrintText) — jadi yang
  * terlihat di sini itulah yang keluar di kertas. Dipakai saat mendesain
- * template *TEXT.mrt supaya pergeseran kolom langsung kelihatan:
+ * template *TEXT.mrt supaya pergeseran kolom langsung kelihatan.
  *
- *   - satu kotak = satu form, tingginya linesPerPage baris;
- *   - penggaris kolom di atas tiap form: puluhan di baris atas, satuan di bawah;
- *   - baris abu-abu = sisa form yang dilompati form feed (kosong di kertas);
- *   - baris merah = kelebihan baris, halaman itu DITOLAK saat cetak;
- *   - tebal / miring / garis bawah = kode ESC/P dari penanda @B/@I/@U di MRT;
- *   - kuning = karakter non-ASCII: di atas 0xFF tercetak '?', 0x80-0xFF
- *     bentuknya tergantung tabel karakter printer.
+ * CATATAN PENTING soal gaya: globals.css memasang `text-transform: uppercase`
+ * dan `font-size: 14px` ke SEMUA elemen (`@layer base { * { ... } }`). Dua-duanya
+ * harus dimatikan di dalam kertas pratinjau — kalau tidak, teks huruf kecil
+ * tampil sebagai huruf besar dan grid karakternya tidak lagi mewakili hasil
+ * cetak. Itulah guna `.tmp-paper` di bawah, bukan sekadar rapi-rapi.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FaMinus, FaPlus } from 'react-icons/fa';
+import { FaMinus, FaPlus, FaRulerCombined } from 'react-icons/fa';
 import { cn } from '@/lib/utils';
 
 /** Gaya yang sedang aktif di tengah baris. */
@@ -120,15 +118,48 @@ function columnRuler(columns: number): [string, string] {
 
 const ZOOM_MIN = 0.3;
 const ZOOM_MAX = 3;
-const ZOOM_STEP = 1.1;
-const BASE_FONT_PX = 13;
+const ZOOM_STEP = 1.15;
+const BASE_FONT_PX = 12.5;
+// Rapat, supaya kotaknya terbaca sebagai grid karakter seperti di kertas —
+// bukan sebagai daftar baris yang renggang.
+const LINE_HEIGHT = 1.2;
+const GUTTER_CH = 3.5;
+
+/**
+ * Gaya kertas. Ditulis sebagai CSS biasa, bukan util Tailwind, karena yang
+ * dilawan di sini aturan `*` di globals.css — selektor `.tmp-paper *` perlu
+ * kekhususan yang setara.
+ */
+const PAPER_CSS = `
+.tmp-paper, .tmp-paper * {
+  text-transform: none;
+  font-size: inherit;
+  letter-spacing: 0;
+}
+.tmp-row { display: flex; white-space: pre; }
+.tmp-no {
+  flex: none;
+  width: ${GUTTER_CH}ch;
+  padding-right: 0.75ch;
+  text-align: right;
+  color: #b8bfc9;
+  user-select: none;
+  border-right: 1px solid #eef1f5;
+}
+.tmp-isi { padding-left: 0.75ch; color: #111827; }
+.tmp-ruler .tmp-isi { color: #9aa3b0; }
+.tmp-sisa { background: #fafbfc; }
+.tmp-luber { background: #fef2f2; }
+.tmp-luber .tmp-isi { color: #b91c1c; }
+.tmp-odd { background: #fde68a; border-radius: 1px; }
+`;
 
 export interface TextModePreviewProps {
   /** Baris per halaman, dari buildReportTextPages. */
   pages: string[][];
   /** Tinggi form dalam baris (TEXT_MODE_DEFAULTS.linesPerPage). */
   linesPerPage: number;
-  /** Pitch printer, hanya untuk keterangan di info bar. */
+  /** Pitch printer, untuk keterangan lebar di info bar. */
   cpi: number;
   /** Pesan di atas pratinjau, mis. saat masih menyiapkan atau gagal. */
   notice?: string | null;
@@ -147,7 +178,7 @@ const TextModePreview: React.FC<TextModePreviewProps> = ({
   // null = "lebar layar": skala dihitung ulang tiap area atau isinya berubah.
   const [zoom, setZoom] = useState<number | null>(null);
   const [fitZoom, setFitZoom] = useState(1);
-  const [showGuides, setShowGuides] = useState(true);
+  const [showRuler, setShowRuler] = useState(true);
 
   const parsed = pages.map((lines) => lines.map(parsePreviewLine));
   const maxWidth = parsed.reduce(
@@ -158,15 +189,13 @@ const TextModePreview: React.FC<TextModePreviewProps> = ({
   const [tens, ones] = columnRuler(columns);
   const rejected = parsed.filter((p) => p.length > linesPerPage).length;
 
-  // Skala yang membuat kertas pas dengan lebar area.
   const recalcFit = useCallback(() => {
     const area = scrollRef.current;
     const paper = paperRef.current;
     if (!area || !paper || area.clientWidth === 0) return;
     const natural = paper.scrollWidth;
     if (natural <= 0) return;
-    // Sisakan sedikit supaya tidak memunculkan scrollbar horizontal 1-2px.
-    const fit = (area.clientWidth - 8) / natural;
+    const fit = (area.clientWidth - 24) / natural;
     setFitZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, fit)));
   }, []);
 
@@ -181,21 +210,7 @@ const TextModePreview: React.FC<TextModePreviewProps> = ({
 
   const scale = zoom ?? fitZoom;
 
-  if (notice) {
-    return (
-      <div className={cn('p-3 text-xs text-gray-600', className)}>{notice}</div>
-    );
-  }
-
-  if (pages.length === 0) {
-    return (
-      <div className={cn('p-3 text-xs text-gray-600', className)}>
-        Report TEXT tidak menghasilkan teks apa pun.
-      </div>
-    );
-  }
-
-  const renderLine = (
+  const renderRow = (
     line: PreviewLine | undefined,
     index: number,
     overflow: boolean
@@ -203,58 +218,69 @@ const TextModePreview: React.FC<TextModePreviewProps> = ({
     <div
       key={index}
       className={cn(
-        'flex flex-row whitespace-pre',
-        overflow && 'bg-red-100',
-        !overflow && !line && 'bg-gray-100'
+        'tmp-row',
+        overflow && 'tmp-luber',
+        !overflow && !line && 'tmp-sisa'
       )}
     >
-      {showGuides ? (
-        <span className="w-7 shrink-0 select-none pr-1 text-right text-gray-400">
-          {index + 1}
-        </span>
-      ) : null}
-      <span>
-        {line
-          ? line.segments.map((s, i) => (
-              <span
-                key={i}
-                className={cn(
-                  s.bold && 'font-bold',
-                  s.italic && 'italic',
-                  s.underline && 'underline',
-                  s.odd && 'bg-yellow-200'
-                )}
-              >
-                {s.text}
-              </span>
-            ))
-          : ''}
+      <span className="tmp-no">{index + 1}</span>
+      <span className="tmp-isi">
+        {line?.segments.map((s, i) => (
+          <span
+            key={i}
+            className={cn(
+              s.bold && 'font-bold',
+              s.italic && 'italic',
+              s.underline && 'underline',
+              s.odd && 'tmp-odd'
+            )}
+          >
+            {s.text}
+          </span>
+        ))}
       </span>
     </div>
   );
 
+  const tombol =
+    'flex h-6 items-center justify-center rounded border border-gray-300 bg-white px-1.5 text-gray-600 hover:bg-gray-50';
+
   return (
-    <div className={cn('flex h-full min-h-0 flex-col', className)}>
-      {/* Info + kendali zoom */}
-      <div className="flex flex-row items-center gap-2 border-b border-gray-300 bg-gray-100 px-2 py-1 text-[11px] text-gray-700">
-        <span>
-          {pages.length} halaman &middot; form {linesPerPage} baris &middot;{' '}
-          {cpi} CPI &middot; terpanjang {maxWidth} kolom (&plusmn;{' '}
-          {(maxWidth / cpi).toFixed(1).replace('.', ',')} inci)
+    <div className={cn('flex h-full min-h-0 flex-col bg-white', className)}>
+      <style>{PAPER_CSS}</style>
+
+      {/* Satu baris info + kendali. Angka yang dipakai saat mendesain ada di
+          sini: tinggi form, pitch, dan lebar terpanjang dalam kolom & inci. */}
+      <div className="flex flex-row items-center gap-3 border-b border-gray-200 px-3 py-1.5 text-xs text-gray-600">
+        <span className="tmp-paper">
+          <strong className="font-semibold text-gray-800">
+            {pages.length}
+          </strong>{' '}
+          halaman
+          <span className="mx-1.5 text-gray-300">|</span>
+          form <strong className="font-semibold">{linesPerPage}</strong> baris
+          <span className="mx-1.5 text-gray-300">|</span>
+          {cpi} CPI
+          <span className="mx-1.5 text-gray-300">|</span>
+          terpanjang <strong className="font-semibold">{maxWidth}</strong> kolom
+          {' ('}
+          {(maxWidth / cpi).toFixed(1).replace('.', ',')} inci{')'}
         </span>
+
         <span className="ml-auto flex flex-row items-center gap-1">
           <button
             type="button"
-            onClick={() => setShowGuides((v) => !v)}
-            className="rounded border border-gray-300 bg-white px-1.5 py-0.5 hover:bg-gray-50"
-            title="Tampilkan / sembunyikan penggaris kolom & nomor baris"
+            onClick={() => setShowRuler((v) => !v)}
+            className={cn(tombol, showRuler && 'bg-gray-100 text-gray-800')}
+            title="Penggaris kolom"
+            aria-pressed={showRuler}
           >
-            {showGuides ? 'Sembunyikan penggaris' : 'Tampilkan penggaris'}
+            <FaRulerCombined />
           </button>
           <button
             type="button"
             onClick={() => setZoom(Math.max(ZOOM_MIN, scale / ZOOM_STEP))}
-            className="flex h-5 w-5 items-center justify-center rounded border border-gray-300 bg-white hover:bg-gray-50"
+            className={tombol}
             aria-label="Perkecil"
           >
             <FaMinus />
@@ -262,7 +288,7 @@ const TextModePreview: React.FC<TextModePreviewProps> = ({
           <button
             type="button"
             onClick={() => setZoom(null)}
-            className="rounded border border-gray-300 bg-white px-1.5 py-0.5 hover:bg-gray-50"
+            className={cn(tombol, 'tmp-paper min-w-[70px] tabular-nums')}
             title="Pas-kan ke lebar layar"
           >
             {zoom === null ? 'Lebar layar' : `${Math.round(scale * 100)}%`}
@@ -270,7 +296,7 @@ const TextModePreview: React.FC<TextModePreviewProps> = ({
           <button
             type="button"
             onClick={() => setZoom(Math.min(ZOOM_MAX, scale * ZOOM_STEP))}
-            className="flex h-5 w-5 items-center justify-center rounded border border-gray-300 bg-white hover:bg-gray-50"
+            className={tombol}
             aria-label="Perbesar"
           >
             <FaPlus />
@@ -278,82 +304,112 @@ const TextModePreview: React.FC<TextModePreviewProps> = ({
         </span>
       </div>
 
-      {/* Legenda + peringatan */}
-      <div className="flex flex-row flex-wrap gap-3 border-b border-gray-200 px-2 py-1 text-[11px] text-gray-600">
-        <span>
-          <span className="bg-gray-100 px-1">abu-abu</span> = sisa form
-        </span>
-        <span>
-          <span className="bg-red-100 px-1">merah</span> = kelebihan baris,
-          cetak ditolak
-        </span>
-        <span>
-          <span className="bg-yellow-200 px-1">kuning</span> = non-ASCII
-        </span>
-      </div>
+      {/* Peringatan hanya muncul kalau memang ada halaman yang akan ditolak. */}
       {rejected > 0 ? (
-        <div className="border-b border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-700">
-          {rejected} halaman melebihi form {linesPerPage} baris — cetak akan
-          ditolak. Template TEXT atau setelan tableBodyRows perlu disesuaikan.
+        <div className="tmp-paper border-b border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">
+          <strong className="font-semibold">
+            {rejected} halaman melebihi {linesPerPage} baris
+          </strong>{' '}
+          — cetak akan ditolak. Kurangi tinggi band, atau sesuaikan{' '}
+          <code className="rounded bg-red-100 px-1">tableBodyRows</code>.
+        </div>
+      ) : null}
+
+      {notice ? (
+        <div className="tmp-paper border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-600">
+          {notice}
         </div>
       ) : null}
 
       {/* Kertas */}
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 overflow-auto bg-gray-50 p-2"
+        className="min-h-0 flex-1 overflow-auto bg-slate-100 p-3"
       >
-        <div
-          ref={paperRef}
-          style={{
-            fontSize: BASE_FONT_PX,
-            transform: `scale(${scale})`,
-            transformOrigin: 'top left',
-            width: 'max-content'
-          }}
-          className="font-mono leading-tight"
-        >
-          {parsed.map((page, p) => {
-            const over = page.length - linesPerPage;
-            return (
-              <div key={p} className="mb-3">
-                <div className="mb-0.5 text-[11px] text-gray-600">
-                  Halaman {p + 1} dari {parsed.length} &middot; {page.length}/
-                  {linesPerPage} baris
-                  {over > 0 ? (
-                    <span className="ml-1 rounded bg-red-600 px-1 text-white">
-                      +{over} baris, DITOLAK
+        {pages.length === 0 ? (
+          <div className="tmp-paper px-1 py-2 text-xs text-gray-500">
+            {notice
+              ? null
+              : 'Belum ada pratinjau. Tekan "Segarkan pratinjau" setelah mengubah template.'}
+          </div>
+        ) : (
+          <div
+            ref={paperRef}
+            className="tmp-paper font-mono"
+            style={{
+              fontSize: BASE_FONT_PX,
+              lineHeight: LINE_HEIGHT,
+              transform: `scale(${scale})`,
+              transformOrigin: 'top left',
+              width: 'max-content'
+            }}
+          >
+            {parsed.map((page, p) => {
+              const over = page.length - linesPerPage;
+              return (
+                <div key={p} className="mb-4">
+                  <div className="mb-1 flex flex-row items-center gap-2 text-[11px] text-slate-500">
+                    <span>
+                      Halaman {p + 1}/{parsed.length}
                     </span>
-                  ) : null}
+                    <span
+                      className={cn(
+                        'tabular-nums',
+                        over > 0
+                          ? 'font-semibold text-red-600'
+                          : 'text-slate-400'
+                      )}
+                    >
+                      {page.length}/{linesPerPage} baris
+                      {over > 0 ? ` (+${over})` : ''}
+                    </span>
+                  </div>
+
+                  <div className="border border-slate-300 bg-white shadow-sm">
+                    {showRuler ? (
+                      <div className="sticky top-0 z-10 border-b border-slate-200 bg-white">
+                        <div className="tmp-row tmp-ruler">
+                          <span className="tmp-no" />
+                          <span className="tmp-isi">{tens}</span>
+                        </div>
+                        <div className="tmp-row tmp-ruler">
+                          <span className="tmp-no" />
+                          <span className="tmp-isi">{ones}</span>
+                        </div>
+                      </div>
+                    ) : null}
+                    {Array.from({
+                      length: Math.max(linesPerPage, page.length)
+                    }).map((_, i) => renderRow(page[i], i, i >= linesPerPage))}
+                  </div>
                 </div>
-                <div className="border border-gray-400 bg-white">
-                  {showGuides ? (
-                    <>
-                      {renderLineRuler(tens, 'tens')}
-                      {renderLineRuler(ones, 'ones')}
-                    </>
-                  ) : null}
-                  {Array.from({
-                    length: Math.max(linesPerPage, page.length)
-                  }).map((_, i) => renderLine(page[i], i, i >= linesPerPage))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Keterangan warna ditaruh paling bawah dan dibuat redup: dibaca sekali,
+          sesudah itu cuma mengganggu. */}
+      <div className="tmp-paper flex flex-row flex-wrap items-center gap-3 border-t border-gray-200 px-3 py-1 text-[11px] text-gray-500">
+        <span className="flex items-center gap-1">
+          <i className="inline-block h-2.5 w-2.5 rounded-sm border border-slate-300 bg-[#fafbfc]" />
+          sisa form
+        </span>
+        <span className="flex items-center gap-1">
+          <i className="inline-block h-2.5 w-2.5 rounded-sm border border-red-200 bg-[#fef2f2]" />
+          kelebihan baris
+        </span>
+        <span className="flex items-center gap-1">
+          <i className="inline-block h-2.5 w-2.5 rounded-sm border border-amber-300 bg-[#fde68a]" />
+          non-ASCII
+        </span>
+        <span className="ml-auto">
+          tebal / miring / garis bawah = penanda @B @I @U di template
+        </span>
       </div>
     </div>
   );
 };
-
-/** Baris penggaris: tidak punya nomor baris, warnanya dibedakan. */
-function renderLineRuler(text: string, key: string) {
-  return (
-    <div key={key} className="flex flex-row whitespace-pre text-gray-400">
-      <span className="w-7 shrink-0 select-none pr-1" />
-      <span>{text}</span>
-    </div>
-  );
-}
 
 export default TextModePreview;
