@@ -313,3 +313,19 @@ export const generateSandarKapalExportFn = async (
   const response = await api2.post('/sandarkapal/export', payload);
   return response.data;
 };
+
+/** Cetak laporan Daftar Bank di background — lihat generateGroupbiayaextraReportFn. */
+export const generateDaftarBankReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/daftarbank/report', payload);
+  return response.data;
+};
+
+/** Export Excel Daftar Bank di background — lihat generateAlatbayarExportFn. */
+export const generateDaftarBankExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/daftarbank/export', payload);
+  return response.data;
+};
