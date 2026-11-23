@@ -439,6 +439,84 @@ export async function buildReportTextUrl(
   return text;
 }
 
+/** Hasil pratinjau cetak text-mode: baris per halaman + setelan yang dipakai. */
+export interface ReportTextPages {
+  /** Satu entri per halaman form; barisnya MASIH berisi kode ESC/P gaya. */
+  pages: string[][];
+  /** Setelan final (default + override modul), supaya pratinjau tidak menebak. */
+  options: Required<TextModeOptions>;
+}
+
+/**
+ * Baris cetak per halaman untuk DILIHAT di layar (TextModePreview) — bukan
+ * dikirim ke printer.
+ *
+ * Dirakit lewat jalur yang SAMA dengan buildReportTextUrls: setelan export
+ * sama, convertReportText sama, pemisahan halaman memakai form feed hasil
+ * konversi itu. Jadi yang terlihat di pratinjau memang yang keluar di kertas —
+ * itu seluruh gunanya saat menggeser komponen di designer.
+ *
+ * Kode ESC/P gaya (@B/@I/@U -> ESC E dst) sengaja dibiarkan di dalam baris:
+ * pratinjau yang menggambarnya jadi tebal/miring/garis bawah, dan kolomnya
+ * tidak bergeser karena kode itu tidak memakan kolom.
+ *
+ * Preamble page length & pemilih pitch TIDAK ditempel: keduanya kode kontrol
+ * tingkat dokumen yang tidak punya wujud di layar.
+ */
+export async function buildReportTextPages(
+  report: any,
+  Stimulsoft: any,
+  options: TextModeOptions = {}
+): Promise<ReportTextPages> {
+  const merged = { ...TEXT_MODE_DEFAULTS, ...options };
+  const { tableBodyRows, cpi, useZoomX, preserveTableBlanks } = merged;
+
+  const settings = new Stimulsoft.Report.Export.StiTxtExportSettings();
+  settings.killSpaceLines = false;
+  settings.killSpaceGraphLines = false;
+  if (useZoomX) settings.zoomX = cpiToZoomX(cpi);
+
+  const raw = await new Promise<string>((resolve, reject) => {
+    try {
+      report.exportDocumentAsync(
+        (txtData: any) => {
+          try {
+            resolve(decodeExportedText(txtData));
+          } catch (e) {
+            reject(e);
+          }
+        },
+        Stimulsoft.Report.StiExportFormat.Text,
+        null,
+        settings
+      );
+    } catch (e) {
+      reject(e);
+    }
+  });
+
+  const converted = convertReportText(raw, {
+    preserveTableBlanks,
+    tableBodyRows,
+    styleMarkers: PRINT_TEXT_MARKERS_ENABLED ? 'convert' : false
+  });
+
+  const pages = converted
+    .split('\f')
+    .filter((isi) => /\S/.test(isi))
+    .map((isi) => {
+      const baris = isi.split('\n').map((b) => b.replace(/\r$/, ''));
+      // Baris kosong di ujung halaman tidak ada gunanya di layar: form feed
+      // sesudahnya yang membawa kertas ke form berikutnya.
+      while (baris.length > 0 && !/\S/.test(baris[baris.length - 1])) {
+        baris.pop();
+      }
+      return baris;
+    });
+
+  return { pages, options: merged };
+}
+
 /** Pesan untuk user awam kalau Print Agent belum terpasang di PC-nya. */
 const AGENT_MISSING_MESSAGE =
   'Program Cetakan Text belum terinstall silahkan hubungi Tim IT';

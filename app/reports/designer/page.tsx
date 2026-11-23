@@ -1,93 +1,269 @@
 'use client';
+
+/**
+ * Designer template report + PRATINJAU CETAK TEXT MODE berdampingan.
+ *
+ * Gunanya mendesain template `*TEXT.mrt` untuk printer dot-matrix: begitu
+ * komponen digeser di designer, tekan "Segarkan pratinjau" dan hasil cetaknya
+ * langsung terlihat dalam grid karakter — kotak per form, penggaris kolom, dan
+ * baris merah kalau halamannya kelebihan baris.
+ *
+ * TIDAK terikat satu modul. Template dan data contohnya datang dari luar:
+ *
+ *   /reports/designer?mrt=LaporanKasGantungTEXT.mrt&base=LaporanKasGantung.mrt
+ *
+ *   mrt  = template yang didesain & disimpan. Kalau belum ada, designer dibuka
+ *          dengan isi `base` sebagai titik awal lalu disimpan dengan nama ini.
+ *   base = template awal (opsional), biasanya versi grafis modul itu.
+ *
+ * Data contohnya dibaca dari Redux `state.report` (`reportData` +
+ * `detailDataReport`) — slice yang memang sudah dipersist dan sudah diisi
+ * grid-grid lewat `setReportData` / `setDetailDataReport`. Jadi menambah modul
+ * ke designer ini tidak butuh kode baru di modul: cukup dispatch data lalu buka
+ * URL di atas.
+ */
+
 import 'stimulsoft-reports-js/Css/stimulsoft.designer.office2013.whiteblue.css';
 import 'stimulsoft-reports-js/Css/stimulsoft.viewer.office2013.whiteblue.css';
-import React, { useEffect } from 'react';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useSelector } from 'react-redux';
-import { RootState, store } from '@/lib/store/store';
+import { RootState } from '@/lib/store/store';
+import { hasMrtTemplate, loadStimulsoft } from '@/lib/utils/report-text-mode';
+import {
+  buildReportTextPages,
+  TEXT_MODE_DEFAULTS,
+  type ReportTextPages
+} from '@/components/custom-ui/CustomPrintText';
+import TextModePreview from '@/components/custom-ui/TextModePreview';
+
+const DEFAULT_MRT = 'LaporanKasGantungTEXT.mrt';
 
 const ReportDesigner = () => {
+  const params = useSearchParams();
   const { reportData, detailDataReport } = useSelector(
     (state: RootState) => state.report
   );
-  const { user, token, id } = useSelector((state: RootState) => state.auth);
-  // Accept users as a prop
-  useEffect(() => {
-    // Dynamically import the library only on the client side
-    import('stimulsoft-reports-js/Scripts/stimulsoft.blockly.editor')
-      .then((module) => {
-        const { Stimulsoft } = module;
-        // Set your license and initialize the designer here
-        Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-          '/fonts/tahomabd.ttf',
-          'Tahoma'
-        );
-        Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-          '/fonts/tahoma.ttf',
-          'Tahoma'
-        );
-        Stimulsoft.Base.StiLicense.Key =
-          '6vJhGtLLLz2GNviWmUTrhSqnOItdDwjBylQzQcAOiHksEid1Z5nN/hHQewjPL/4/AvyNDbkXgG4Am2U6dyA8Ksinqp' +
-          '6agGqoHp+1KM7oJE6CKQoPaV4cFbxKeYmKyyqjF1F1hZPDg4RXFcnEaYAPj/QLdRHR5ScQUcgxpDkBVw8XpueaSFBs' +
-          'JVQs/daqfpFiipF1qfM9mtX96dlxid+K/2bKp+e5f5hJ8s2CZvvZYXJAGoeRd6iZfota7blbsgoLTeY/sMtPR2yutv' +
-          'gE9TafuTEhj0aszGipI9PgH+A/i5GfSPAQel9kPQaIQiLw4fNblFZTXvcrTUjxsx0oyGYhXslAAogi3PILS/DpymQQ' +
-          '0XskLbikFsk1hxoN5w9X+tq8WR6+T9giI03Wiqey+h8LNz6K35P2NJQ3WLn71mqOEb9YEUoKDReTzMLCA1yJoKia6Y' +
-          'JuDgUf1qamN7rRICPVd0wQpinqLYjPpgNPiVqrkGW0CQPZ2SE2tN4uFRIWw45/IITQl0v9ClCkO/gwUtwtuugegrqs' +
-          'e0EZ5j2V4a1XDmVuJaS33pAVLoUgK0M8RG72';
-        const viewerOptions = new Stimulsoft.Viewer.StiViewerOptions();
 
-        const viewer = new Stimulsoft.Viewer.StiViewer(
-          viewerOptions,
-          'StiViewer',
-          false
-        );
+  const mrtName = params.get('mrt')?.trim() || DEFAULT_MRT;
+  const baseName = params.get('base')?.trim() || null;
+
+  const designerRef = useRef<any>(null);
+  const stimulsoftRef = useRef<any>(null);
+  const [preview, setPreview] = useState<ReportTextPages | null>(null);
+  const [notice, setNotice] = useState<string | null>(
+    'Designer sedang dimuat…'
+  );
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  /** Dataset contoh untuk dictionary designer & pratinjau. */
+  const buildDataSet = useCallback(
+    (Stimulsoft: any) => {
+      const dataSet = new Stimulsoft.System.Data.DataSet('Data');
+      dataSet.readJson({
+        data: reportData ?? [],
+        detail: detailDataReport ?? []
+      });
+      return dataSet;
+    },
+    [reportData, detailDataReport]
+  );
+
+  /**
+   * Pratinjau dirender dari SALINAN report, bukan dari report yang sedang
+   * dibuka designer: renderAsync mengisi renderedPages dan itu tidak boleh
+   * mengganggu keadaan designer saat user masih menggeser komponen.
+   */
+  const refreshPreview = useCallback(async () => {
+    const Stimulsoft = stimulsoftRef.current;
+    const designer = designerRef.current;
+    if (!Stimulsoft || !designer?.report) return;
+
+    setBusy(true);
+    setStatus('Menyusun pratinjau…');
+    try {
+      const salinan = new Stimulsoft.Report.StiReport();
+      salinan.load(designer.report.saveToJsonString());
+      salinan.dictionary.dataSources.clear();
+      const dataSet = buildDataSet(Stimulsoft);
+      salinan.regData(dataSet.dataSetName, '', dataSet);
+      salinan.dictionary.synchronize();
+
+      await new Promise<void>((resolve) => salinan.renderAsync(resolve));
+      setPreview(await buildReportTextPages(salinan, Stimulsoft));
+      setNotice(null);
+      setStatus(null);
+    } catch (e: any) {
+      setNotice(`Gagal menyusun pratinjau: ${e?.message ?? e}`);
+      setStatus(null);
+    } finally {
+      setBusy(false);
+    }
+  }, [buildDataSet]);
+
+  /** Simpan isi designer ke public/reports lewat /api/report-template. */
+  const saveTemplate = useCallback(
+    async (name: string, json: string) => {
+      setBusy(true);
+      setStatus(`Menyimpan ${name}…`);
+      try {
+        const res = await fetch('/api/report-template', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, content: json })
+        });
+        const hasil = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(hasil?.message ?? `Gagal menyimpan (${res.status}).`);
+        }
+        setStatus(`${name} tersimpan.`);
+        // Template berubah -> pratinjaunya ikut disegarkan supaya yang terlihat
+        // selalu versi yang baru disimpan.
+        void refreshPreview();
+      } catch (e: any) {
+        setStatus(`Gagal menyimpan: ${e?.message ?? e}`);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshPreview]
+  );
+
+  const saveFromToolbar = useCallback(() => {
+    const designer = designerRef.current;
+    if (!designer?.report) return;
+    void saveTemplate(mrtName, designer.report.saveToJsonString());
+  }, [mrtName, saveTemplate]);
+
+  useEffect(() => {
+    let dibatalkan = false;
+
+    (async () => {
+      try {
+        const Stimulsoft = await loadStimulsoft();
+        if (dibatalkan) return;
+        stimulsoftRef.current = Stimulsoft;
+
         const report = new Stimulsoft.Report.StiReport();
 
+        // Template yang didesain dipakai kalau sudah ada; kalau belum, mulai
+        // dari `base` (biasanya versi grafisnya) lalu disimpan dengan nama TEXT.
+        const adaMrt = await hasMrtTemplate(mrtName);
+        const sumber = adaMrt ? mrtName : baseName;
+        if (sumber) report.loadFile(`/reports/${sumber}`);
+        if (dibatalkan) return;
+
+        report.dictionary.dataSources.clear();
+        const dataSet = buildDataSet(Stimulsoft);
+        report.regData(dataSet.dataSetName, '', dataSet);
+        report.dictionary.synchronize();
+
         const options = new Stimulsoft.Designer.StiDesignerOptions();
-        options.appearance.fullScreenMode = true;
+        options.appearance.fullScreenMode = false;
+        // Tombol Save milik designer tidak boleh membuka dialog nama file:
+        // namanya sudah ditentukan parameter `mrt`.
+        if (options.dictionary) options.dictionary.showDictionary = true;
 
         const designer = new Stimulsoft.Designer.StiDesigner(
           options,
           'Designer',
           false
         );
-
-        const dataSet = new Stimulsoft.System.Data.DataSet('Data');
-
-        viewer.renderHtml('content');
-        report.loadFile('/reports/LaporanLabaRugiKalkulasi.mrt');
-
-        report.dictionary.dataSources.clear();
-        dataSet.readJson({
-          data: reportData // Use the prop data passed from parent
-        });
-        dataSet.readJson({
-          detail: detailDataReport // Use the prop data passed from parent
-        });
-        report.regData(dataSet.dataSetName, '', dataSet);
-        report.dictionary.synchronize();
         designer.report = report;
-        designer.renderHtml('content');
-        // viewer.report = report;
+        // Save di dalam designer ikut lewat endpoint yang sama, jadi Ctrl+S
+        // pun mendarat di public/reports.
+        designer.onSaveReport = (args: any) => {
+          args.preventDefault = true;
+          const nama = args?.fileName
+            ? `${String(args.fileName).replace(/\.mrt$/i, '')}.mrt`
+            : mrtName;
+          void saveTemplate(nama, args.report.saveToJsonString());
+        };
+        designer.renderHtml('designer-host');
 
-        // Use data from PHP for dataset
-        // dataset.readJson({
-        //   user: users // Use the prop data passed from parent
-        // });
+        designerRef.current = designer;
 
-        // report.regData(dataset.dataSe
-      })
-      .catch((error) => {
-        console.error('Failed to load Stimulsoft:', error);
-      });
-  }, [reportData, token]); // Add users to dependencies so it re-runs when users change
+        if (!adaMrt) {
+          setNotice(
+            `${mrtName} belum ada${
+              baseName ? ` — dibuka dari ${baseName}` : ''
+            }. Simpan untuk membuatnya.`
+          );
+        } else {
+          setNotice('Tekan "Segarkan pratinjau" untuk melihat hasil cetak.');
+        }
+      } catch (e: any) {
+        setNotice(`Gagal memuat designer: ${e?.message ?? e}`);
+      }
+    })();
+
+    return () => {
+      dibatalkan = true;
+    };
+    // buildDataSet ikut berubah tiap data Redux berubah; designer sengaja
+    // dibangun sekali per template supaya pekerjaan user tidak hilang.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mrtName, baseName]);
+
+  const adaData = (reportData?.length ?? 0) > 0;
 
   return (
-    <div
-      id="content"
-      className="report"
-      style={{ textTransform: 'none', fontSize: 'unset' }}
-    >
-      {/* Konten lainnya */}
+    <div className="flex h-screen w-screen flex-col">
+      <div className="flex flex-row items-center gap-2 border-b border-gray-300 bg-gray-100 px-2 py-1 text-xs">
+        <span className="font-semibold uppercase tracking-wider text-gray-700">
+          {mrtName}
+        </span>
+        <button
+          type="button"
+          onClick={() => void refreshPreview()}
+          disabled={busy}
+          className="rounded bg-slate-600 px-2 py-1 text-white hover:bg-slate-700 disabled:opacity-50"
+        >
+          Segarkan pratinjau
+        </button>
+        <button
+          type="button"
+          onClick={saveFromToolbar}
+          disabled={busy}
+          className="rounded bg-green-600 px-2 py-1 text-white hover:bg-green-700 disabled:opacity-50"
+        >
+          Simpan ke /reports
+        </button>
+        {!adaData ? (
+          <span className="text-amber-700">
+            Data contoh kosong — buka designer dari tombol di grid modulnya
+            supaya rincian ikut tergambar.
+          </span>
+        ) : (
+          <span className="text-gray-500">
+            {reportData.length} baris data, {detailDataReport?.length ?? 0}{' '}
+            rincian
+          </span>
+        )}
+        {status ? (
+          <span className="ml-auto text-gray-600">{status}</span>
+        ) : null}
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-row">
+        <div
+          id="designer-host"
+          className="report min-h-0 flex-1 overflow-hidden"
+          style={{ textTransform: 'none', fontSize: 'unset' }}
+        />
+        <div className="flex w-[46%] min-w-[320px] flex-col border-l border-gray-300">
+          <TextModePreview
+            pages={preview?.pages ?? []}
+            linesPerPage={
+              preview?.options.linesPerPage ?? TEXT_MODE_DEFAULTS.linesPerPage
+            }
+            cpi={preview?.options.cpi ?? TEXT_MODE_DEFAULTS.cpi}
+            notice={notice}
+          />
+        </div>
+      </div>
     </div>
   );
 };

@@ -71,9 +71,11 @@ import {
 import {
   checkValidationKasGantungFn,
   generateKasGantungHeaderExportFn,
-  generateKasGantungHeaderReportFn,
+  getKasGantungDetailFn,
+  getKasGantungHeaderByIdFn,
   getKasGantungHeaderFn
 } from '@/lib/apis/kasgantungheader.api';
+import { useCetakBukti } from '@/hooks/useCetakBukti';
 import FilterOptions from '@/components/custom-ui/FilterOptions';
 import FilterInput from '@/components/custom-ui/FilterInput';
 import DraggableColumn from '@/components/custom-ui/DraggableColumns';
@@ -139,7 +141,21 @@ const GridKasGantungHeader = () => {
   const pendingSelectIdxRef = useRef<number>(1); // default ke idx 1 (skip nomor/select)
   const suppressScrollRef = useRef(false);
   const isPageTransitionRef = useRef(false);
-  const { generateReport, generateExport } = useReportPdfContext();
+  // Cetak bukti dirender client-side lewat useCetakBukti (dua mode: PDF grafis
+  // + text mode dot-matrix), jadi dari context ini cuma generateExport untuk
+  // Excel yang dipakai.
+  const { generateExport } = useReportPdfContext();
+
+  // Satu-satunya kode text mode yang perlu ada di modul ini. Template TEXT-nya
+  // (LaporanKasGantungTEXT.mrt) tidak disebut: diturunkan dari nama grafisnya.
+  const { cetakBukti } = useCetakBukti({
+    label: 'Kas Gantung',
+    graphicMrt: 'LaporanKasGantung.mrt',
+    viewerPath: '/reports/kasgantung',
+    judul: 'PT.TRANSPORINDO AGUNG SEJAHTERA',
+    fetchHeader: getKasGantungHeaderByIdFn,
+    fetchDetail: (nobukti) => getKasGantungDetailFn({ filters: { nobukti } })
+  });
 
   const lastScrollTopRef = useRef<number>(0);
   const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -2439,42 +2455,12 @@ const GridKasGantungHeader = () => {
     setPopOver(true);
   };
 
-  // Cetak bukti dijalankan di BACKEND (background job + socket). Frontend hanya
-  // mengirim id baris yang dicentang plus nama template .mrt-nya —
-  // LaporanKasGantung.mrt adalah bukti per transaksi, bukan laporan daftar.
-  // Progres render muncul di toast; PDF diambil setelah selesai.
-  const handleReport = async () => {
-    if (checkedRows.size === 0) {
-      alert({
-        title: 'PILIH DATA YANG INGIN DI CETAK!',
-        variant: 'danger',
-        submitText: 'OK'
-      });
-      return;
-    }
-    if (checkedRows.size > 1) {
-      alert({
-        title: 'HANYA BISA MEMILIH SATU DATA!',
-        variant: 'danger',
-        submitText: 'OK'
-      });
-      return;
-    }
-    const rowId = Array.from(checkedRows)[0];
-
-    await generateReport({
-      label: 'Kas Gantung',
-      payload: {
-        mrtName: 'LaporanKasGantung.mrt',
-        id: String(rowId),
-        judullaporan: 'Laporan Kas Gantung'
-      },
-      apiFn: generateKasGantungHeaderReportFn,
-      // Tombol Export di toolbar viewer — bukti yang SAMA dengan yang sedang
-      // ditampilkan, bukan seluruh baris grid.
-      onExport: () => handleExportExcel(String(rowId))
-    });
-  };
+  // Cetak bukti: seluruh urusannya ada di useCetakBukti (validasi pilihan,
+  // ambil header + rincian, terbilang, titipan sessionStorage, render dua
+  // template, buka viewer). Dirender client-side karena export Text Stimulsoft
+  // — satu-satunya sumber byte ESC/P untuk printer jarum — hanya ada di sisi
+  // browser. Progresnya lewat loading overlay, bukan toast socket.
+  const handleReport = () => cetakBukti(checkedRows, rows, filters);
 
   // Export Excel per transaksi: satu bukti beserta rinciannya, dijalankan di
   // BACKEND (background job + socket) seperti cetak bukti. Aturan pilihan
