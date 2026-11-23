@@ -78,21 +78,24 @@ const mrtPath = (name: string) => `/reports/${name}`;
  * pernah muncul untuk modul yang templatenya belum dibuat. Dicek lewat HEAD
  * supaya isi file 60 KB-nya tidak ikut diunduh cuma untuk memastikan ada.
  *
- * Hasilnya di-cache per nama: satu halaman bisa mencetak berulang kali, dan
- * jawaban "ada / tidak ada" tidak berubah selama tab-nya hidup.
+ * Yang di-cache HANYA jawaban "ada": template yang sudah ada tidak akan hilang
+ * selama tab hidup, jadi tidak perlu ditanya berulang. Jawaban "tidak ada"
+ * sengaja TIDAK di-cache — template text-mode dibuat di designer saat tab grid
+ * masih terbuka, dan kalau jawaban negatifnya ikut disimpan, tombol TEXT MODE
+ * baru muncul sesudah halaman di-reload. Biayanya satu permintaan HEAD per
+ * cetak, cuma untuk modul yang memang belum punya templatenya.
  */
-const mrtExistsCache = new Map<string, Promise<boolean>>();
+const mrtExistsCache = new Set<string>();
 
-export function hasMrtTemplate(name: string): Promise<boolean> {
-  const cached = mrtExistsCache.get(name);
-  if (cached) return cached;
+export async function hasMrtTemplate(name: string): Promise<boolean> {
+  if (mrtExistsCache.has(name)) return true;
 
-  const probe = fetch(mrtPath(name), { method: 'HEAD' })
+  const ada = await fetch(mrtPath(name), { method: 'HEAD' })
     .then((res) => res.ok)
     .catch(() => false);
 
-  mrtExistsCache.set(name, probe);
-  return probe;
+  if (ada) mrtExistsCache.add(name);
+  return ada;
 }
 
 const STIMULSOFT_LICENSE_KEY =

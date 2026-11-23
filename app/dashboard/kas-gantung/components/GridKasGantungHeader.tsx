@@ -17,6 +17,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/lib/store/store';
 import {
+  FaFileAlt,
   FaFileExport,
   FaPrint,
   FaSort,
@@ -148,7 +149,7 @@ const GridKasGantungHeader = () => {
 
   // Satu-satunya kode text mode yang perlu ada di modul ini. Template TEXT-nya
   // (LaporanKasGantungTEXT.mrt) tidak disebut: diturunkan dari nama grafisnya.
-  const { cetakBukti } = useCetakBukti({
+  const { cetakBukti, bukaDesigner } = useCetakBukti({
     label: 'Kas Gantung',
     graphicMrt: 'LaporanKasGantung.mrt',
     viewerPath: '/reports/kasgantung',
@@ -3323,6 +3324,14 @@ const GridKasGantungHeader = () => {
                 icon: <FaFileExport />,
                 onClick: () => handleExportExcel(),
                 className: 'bg-green-600 hover:bg-green-700'
+              },
+              {
+                // Buka designer template text-mode dengan data bukti yang
+                // dicentang, supaya lebar kolomnya digambar dari data nyata.
+                label: 'Designer',
+                icon: <FaFileAlt />,
+                onClick: () => bukaDesigner(checkedRows, rows),
+                className: 'bg-slate-600 hover:bg-slate-700'
               }
             ]}
           />

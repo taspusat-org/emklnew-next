@@ -47,12 +47,25 @@ describe('hasMrtTemplate', () => {
     await expect(hasMrtTemplate('GagalTEXT.mrt')).resolves.toBe(false);
   });
 
-  it('hasilnya di-cache: pengecekan kedua tidak fetch lagi', async () => {
+  it('jawaban "ada" di-cache: pengecekan kedua tidak fetch lagi', async () => {
     fetchMock.mockResolvedValue({ ok: true });
 
     await hasMrtTemplate('CacheTEXT.mrt');
     await hasMrtTemplate('CacheTEXT.mrt');
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('jawaban "tidak ada" TIDAK di-cache: template baru langsung terdeteksi', async () => {
+    // Template text-mode dibuat di designer saat tab grid masih terbuka; kalau
+    // jawaban negatifnya ikut disimpan, tombol TEXT MODE baru muncul sesudah
+    // halaman di-reload.
+    fetchMock.mockResolvedValueOnce({ ok: false });
+    await expect(hasMrtTemplate('BaruTEXT.mrt')).resolves.toBe(false);
+
+    fetchMock.mockResolvedValueOnce({ ok: true });
+    await expect(hasMrtTemplate('BaruTEXT.mrt')).resolves.toBe(true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

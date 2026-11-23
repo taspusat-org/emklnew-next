@@ -28,15 +28,11 @@
 
 import React, { useEffect, useState } from 'react';
 import { Worker, Viewer } from '@react-pdf-viewer/core';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/core/lib/styles/index.css';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/default-layout/lib/styles/index.css';
 import { printPlugin } from '@react-pdf-viewer/print';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/print/lib/styles/index.css';
 import { zoomPlugin } from '@react-pdf-viewer/zoom';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/zoom/lib/styles/index.css';
 import { pdfjs } from 'react-pdf';
 import { useDispatch } from 'react-redux';

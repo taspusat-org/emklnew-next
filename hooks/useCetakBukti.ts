@@ -9,7 +9,7 @@
  * titipan sessionStorage untuk tombol Export di viewer, loading overlay, dan
  * pipeline `renderReportWithTextMode`. Jadi handleReport di grid tinggal:
  *
- *   const { cetakBukti } = useCetakBukti({
+ *   const { cetakBukti, bukaDesigner } = useCetakBukti({
  *     label: 'Kas Gantung',
  *     graphicMrt: 'LaporanKasGantung.mrt',
  *     viewerPath: '/reports/kasgantung',
@@ -19,6 +19,10 @@
  *   });
  *
  *   const handleReport = () => cetakBukti(checkedRows, rows, filters);
+ *
+ * `bukaDesigner(checkedRows, rows)` memakai konfigurasi yang SAMA untuk membuka
+ * /reports/designer dengan data bukti itu — dipasang sebagai satu customAction
+ * di toolbar grid, supaya template text mode-nya digambar dari data nyata.
  *
  * Template text mode-nya TIDAK disebut: diturunkan dari `graphicMrt` lewat
  * konvensi (lihat textMrtNameFor). Begitu `public/reports/<Nama>TEXT.mrt` ada,
@@ -32,9 +36,16 @@ import {
   setProcessed,
   setProcessing
 } from '@/lib/store/loadingSlice/loadingSlice';
+import {
+  setDetailDataReport,
+  setReportData
+} from '@/lib/store/reportSlice/reportSlice';
 import { RootState } from '@/lib/store/store';
 import { numberToTerbilang } from '@/lib/utils/terbilang';
-import { renderReportWithTextMode } from '@/lib/utils/report-text-mode';
+import {
+  renderReportWithTextMode,
+  textMrtNameFor
+} from '@/lib/utils/report-text-mode';
 import type { TextModeOptions } from '@/components/custom-ui/CustomPrintText';
 
 /** Bentuk balasan API list/detail di repo ini: selalu `{ data: [...] }`. */
@@ -113,11 +124,10 @@ export function useCetakBukti(opts: CetakBuktiOptions) {
    * @param rows        baris yang sedang tampil, untuk mencari nobukti-nya
    * @param filters     filter grid aktif; dititipkan untuk tombol Export viewer
    */
-  const cetakBukti = useCallback(
+  const siapkanData = useCallback(
     async (
       checkedRows: Set<string | number>,
-      rows: Array<{ id: any; nobukti?: string }>,
-      filters?: Record<string, any>
+      rows: Array<{ id: any; nobukti?: string }>
     ) => {
       if (checkedRows.size === 0) {
         alert({
@@ -125,7 +135,7 @@ export function useCetakBukti(opts: CetakBuktiOptions) {
           variant: 'danger',
           submitText: 'OK'
         });
-        return;
+        return null;
       }
       if (checkedRows.size > 1) {
         alert({
@@ -133,28 +143,62 @@ export function useCetakBukti(opts: CetakBuktiOptions) {
           variant: 'danger',
           submitText: 'OK'
         });
-        return;
+        return null;
       }
 
       const rowId = String(Array.from(checkedRows)[0]);
+      const header = await fetchHeader(rowId);
+      if (!header.data || header.data.length === 0) {
+        alert({
+          title: 'DATA TIDAK TERSEDIA!',
+          variant: 'danger',
+          submitText: 'OK'
+        });
+        return null;
+      }
 
+      const nobukti =
+        rows.find((r) => String(r.id) === rowId)?.nobukti ??
+        header.data[0]?.nobukti;
+      const detail = nobukti ? await fetchDetail(nobukti) : { data: [] };
+      const rincian = detail.data ?? [];
+
+      return {
+        rowId,
+        nobukti,
+        data: header.data.map((row: any) => ({
+          ...row,
+          judullaporan: judullaporan ?? `Laporan ${label}`,
+          usercetak: user?.username,
+          tglcetak: waktuCetak(),
+          terbilang: hitungTerbilang(rincian, kolomNominal),
+          judul
+        })),
+        detail: rincian
+      };
+    },
+    [
+      alert,
+      fetchDetail,
+      fetchHeader,
+      judul,
+      judullaporan,
+      kolomNominal,
+      label,
+      user?.username
+    ]
+  );
+
+  const cetakBukti = useCallback(
+    async (
+      checkedRows: Set<string | number>,
+      rows: Array<{ id: any; nobukti?: string }>,
+      filters?: Record<string, any>
+    ) => {
       dispatch(setProcessing());
       try {
-        const header = await fetchHeader(rowId);
-        if (!header.data || header.data.length === 0) {
-          alert({
-            title: 'DATA TIDAK TERSEDIA!',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-          return;
-        }
-
-        const nobukti =
-          rows.find((r) => String(r.id) === rowId)?.nobukti ??
-          header.data[0]?.nobukti;
-        const detail = nobukti ? await fetchDetail(nobukti) : { data: [] };
-        const rincian = detail.data ?? [];
+        const siap = await siapkanData(checkedRows, rows);
+        if (!siap) return;
 
         if (filters) {
           const { page, limit, ...tanpaLimit } = filters;
@@ -163,28 +207,16 @@ export function useCetakBukti(opts: CetakBuktiOptions) {
             JSON.stringify(tanpaLimit)
           );
         }
-        sessionStorage.setItem('dataId', rowId);
+        sessionStorage.setItem('dataId', siap.rowId);
 
         await renderReportWithTextMode({
           graphicMrt,
           viewerPath,
           textModeOptions,
           filename: `laporan_${label.toLowerCase().replace(/\s+/g, '_')}_${
-            nobukti ?? rowId
+            siap.nobukti ?? siap.rowId
           }.txt`,
-          dataSets: [
-            {
-              data: header.data.map((row: any) => ({
-                ...row,
-                judullaporan: judullaporan ?? `Laporan ${label}`,
-                usercetak: user?.username,
-                tglcetak: waktuCetak(),
-                terbilang: hitungTerbilang(rincian, kolomNominal),
-                judul
-              })),
-              detail: rincian
-            }
-          ]
+          dataSets: [{ data: siap.data, detail: siap.detail }]
         });
       } catch (error) {
         console.error(`Error generating report ${label}:`, error);
@@ -197,21 +229,50 @@ export function useCetakBukti(opts: CetakBuktiOptions) {
         dispatch(setProcessed());
       }
     },
-    [
-      alert,
-      dispatch,
-      fetchDetail,
-      fetchHeader,
-      graphicMrt,
-      judul,
-      judullaporan,
-      kolomNominal,
-      label,
-      textModeOptions,
-      user?.username,
-      viewerPath
-    ]
+    [dispatch, graphicMrt, label, siapkanData, textModeOptions, viewerPath]
   );
 
-  return { cetakBukti };
+  /**
+   * Buka designer template text-mode dengan data bukti yang dicentang.
+   *
+   * Datanya dititipkan lewat Redux `state.report` — slice yang dipersist, jadi
+   * tab designer yang baru dibuka ikut membacanya. Isinya SAMA dengan yang
+   * dipakai cetak (termasuk terbilang & tglcetak), supaya yang digambar di
+   * designer memang selebar data yang sebenarnya tercetak.
+   */
+  const bukaDesigner = useCallback(
+    async (
+      checkedRows: Set<string | number>,
+      rows: Array<{ id: any; nobukti?: string }>
+    ) => {
+      dispatch(setProcessing());
+      try {
+        const siap = await siapkanData(checkedRows, rows);
+        if (!siap) return;
+
+        dispatch(setReportData(siap.data));
+        dispatch(setDetailDataReport(siap.detail));
+
+        const textMrt = textMrtNameFor(graphicMrt);
+        window.open(
+          `/reports/designer?mrt=${encodeURIComponent(
+            textMrt
+          )}&base=${encodeURIComponent(graphicMrt)}`,
+          '_blank'
+        );
+      } catch (error) {
+        console.error(`Error opening designer ${label}:`, error);
+        alert({
+          title: 'TERJADI KESALAHAN SAAT MEMBUKA DESIGNER!',
+          variant: 'danger',
+          submitText: 'OK'
+        });
+      } finally {
+        dispatch(setProcessed());
+      }
+    },
+    [alert, dispatch, graphicMrt, label, siapkanData]
+  );
+
+  return { cetakBukti, bukaDesigner };
 }
