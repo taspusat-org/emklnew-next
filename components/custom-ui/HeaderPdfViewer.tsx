@@ -531,7 +531,7 @@ export const HeaderPdfViewer = (
                   className="flex w-full items-center gap-2 px-3 py-2 text-xs text-gray-700 transition-colors hover:bg-gray-100"
                 >
                   <FaFileAlt className="text-slate-600" />
-                  <span>{isTextMode ? 'Graphic Mode' : 'Text Mode'}</span>
+                  <span>{isTextMode ? 'Grafis Mode' : 'Text Mode'}</span>
                 </button>
               ) : null}
 
