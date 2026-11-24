@@ -47,8 +47,8 @@ import { cn } from '@/lib/utils';
 // Parameter: onExport - callback dinamis untuk handle export (bisa disesuaikan per konteks/halaman)
 //
 // textMode = hasil useReportTextMode(), dioper apa adanya. Kalau tidak diisi —
-// atau template text mode modulnya tidak ada — tombol GRAPHIC MODE / TEXT MODE
-// tidak muncul dan toolbar ini berperilaku persis seperti sebelumnya. Parameter
+// atau template text mode modulnya tidak ada — tab Grafis/Text Mode tidak
+// muncul dan toolbar ini berperilaku persis seperti sebelumnya. Parameter
 // baru selalu ditambah DI AKHIR dan opsional, supaya ~50 halaman report yang
 // memanggil fungsi ini secara posisional tidak perlu diubah satu baris pun.
 export const HeaderPdfViewer = (
@@ -698,32 +698,22 @@ export const HeaderPdfViewer = (
                     )}
                   </Download>
 
-                  {/* Pemilih mode tampilan. Hanya muncul di modul yang memang
-                      punya laporan text-mode (template *TEXT.mrt-nya ada), dan
-                      di situ TEXT MODE yang jadi default. Yang tampil di viewer
-                      DAN yang dicetak tombol Print sama-sama ikut mode ini. */}
+                  {/* Tab mode tampilan. Hanya muncul di modul yang memang
+                      punya laporan text-mode (template *TEXT.mrt-nya ada); di
+                      modul lain toolbar ini sama persis seperti sebelumnya.
+                      Default-nya Text Mode, tapi user bebas pindah ke Grafis.
+                      Yang tampil di viewer DAN yang dicetak tombol Print
+                      sama-sama ikut tab yang aktif. */}
                   {hasTextMode ? (
                     <div
                       className="flex flex-row items-center overflow-hidden rounded border border-slate-400"
-                      role="group"
+                      role="tablist"
                       aria-label="Mode tampilan laporan"
                     >
                       <button
-                        onClick={() => textMode?.setMode('text')}
-                        aria-pressed={isTextMode}
-                        title="Tampilkan & cetak laporan text mode (dot matrix)"
-                        className={cn(
-                          'px-2 py-0.5 text-xs transition-colors lg:px-3 lg:py-1 lg:text-sm',
-                          isTextMode
-                            ? 'bg-slate-600 text-white'
-                            : 'bg-white text-slate-600 hover:bg-slate-100'
-                        )}
-                      >
-                        TEXT MODE
-                      </button>
-                      <button
+                        role="tab"
                         onClick={() => textMode?.setMode('grafis')}
-                        aria-pressed={!isTextMode}
+                        aria-selected={!isTextMode}
                         title="Tampilkan & cetak laporan grafis"
                         className={cn(
                           'px-2 py-0.5 text-xs transition-colors lg:px-3 lg:py-1 lg:text-sm',
@@ -732,7 +722,21 @@ export const HeaderPdfViewer = (
                             : 'bg-white text-slate-600 hover:bg-slate-100'
                         )}
                       >
-                        GRAPHIC MODE
+                        Grafis Mode
+                      </button>
+                      <button
+                        role="tab"
+                        onClick={() => textMode?.setMode('text')}
+                        aria-selected={isTextMode}
+                        title="Tampilkan & cetak laporan text mode (dot matrix)"
+                        className={cn(
+                          'px-2 py-0.5 text-xs transition-colors lg:px-3 lg:py-1 lg:text-sm',
+                          isTextMode
+                            ? 'bg-slate-600 text-white'
+                            : 'bg-white text-slate-600 hover:bg-slate-100'
+                        )}
+                      >
+                        Text Mode
                       </button>
                     </div>
                   ) : null}

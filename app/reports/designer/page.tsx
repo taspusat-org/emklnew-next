@@ -4,17 +4,21 @@
  * Designer template report + PRATINJAU CETAK TEXT MODE berdampingan.
  *
  * Gunanya mendesain template `*TEXT.mrt` untuk printer dot-matrix: begitu
- * komponen digeser di designer, tekan "Segarkan pratinjau" dan hasil cetaknya
- * langsung terlihat dalam grid karakter — kotak per form, penggaris kolom, dan
- * baris merah kalau halamannya kelebihan baris.
+ * komponen digeser di designer, pratinjaunya ikut berubah sendiri — kotak per
+ * form, penggaris kolom, dan baris merah kalau halamannya kelebihan baris.
+ * Tidak ada tombol segarkan; lihat pemantau `isModified` di bawah.
+ *
+ * Menyimpan cukup Ctrl+S (atau tombol Save milik designer): isinya SELALU
+ * mendarat di nama text-mode, jadi template grafis yang dipakai sebagai titik
+ * awal tidak pernah tertimpa dan tidak ada yang perlu di-rename.
  *
  * TIDAK terikat satu modul. Template dan data contohnya datang dari luar:
  *
  *   /reports/designer?mrt=LaporanKasGantungTEXT.mrt&base=LaporanKasGantung.mrt
  *
- *   mrt  = template yang didesain & disimpan. Kalau belum ada, designer dibuka
- *          dengan isi `base` sebagai titik awal lalu disimpan dengan nama ini.
- *   base = template awal (opsional), biasanya versi grafis modul itu.
+ *   mrt  = template text-mode yang didesain & disimpan. Kalau belum ada,
+ *          designer dibuka dengan isi `base` sebagai titik awal.
+ *   base = template awal (opsional), yaitu .mrt grafis modul itu apa adanya.
  *
  * Data contohnya dibaca dari Redux `state.report` (`reportData` +
  * `detailDataReport`) — slice yang memang sudah dipersist dan sudah diisi
@@ -57,8 +61,12 @@ const ReportDesigner = () => {
   );
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Saat menata komponen yang rapat, designer perlu lebar penuh sebentar.
-  const [pratinjauTampil, setPratinjauTampil] = useState(true);
+  // Pratinjau terakhir yang sudah dirender, dipakai membandingkan apakah
+  // perubahan di designer benar-benar mengubah isi template.
+  const terakhirRef = useRef<string>('');
+  const refreshRef = useRef<() => void>(() => {});
+  const sibukRef = useRef(false);
+  const antreRef = useRef(false);
 
   /** Dataset contoh untuk dictionary designer & pratinjau. */
   const buildDataSet = useCallback(
@@ -83,11 +91,26 @@ const ReportDesigner = () => {
     const designer = designerRef.current;
     if (!Stimulsoft || !designer?.report) return;
 
+    // Menggeser komponen memicu banyak perubahan beruntun. Kalau satu render
+    // masih jalan, cukup tandai ada antrean — jangan menumpuk render.
+    if (sibukRef.current) {
+      antreRef.current = true;
+      return;
+    }
+    sibukRef.current = true;
+
     setBusy(true);
     setStatus('Menyusun pratinjau…');
     try {
+      const json = designer.report.saveToJsonString();
+      if (json === terakhirRef.current) {
+        setStatus(null);
+        return;
+      }
+      terakhirRef.current = json;
+
       const salinan = new Stimulsoft.Report.StiReport();
-      salinan.load(designer.report.saveToJsonString());
+      salinan.load(json);
       salinan.dictionary.dataSources.clear();
       const dataSet = buildDataSet(Stimulsoft);
       salinan.regData(dataSet.dataSetName, '', dataSet);
@@ -102,8 +125,15 @@ const ReportDesigner = () => {
       setStatus(null);
     } finally {
       setBusy(false);
+      sibukRef.current = false;
+      if (antreRef.current) {
+        antreRef.current = false;
+        refreshRef.current();
+      }
     }
   }, [buildDataSet]);
+
+  refreshRef.current = () => void refreshPreview();
 
   /** Simpan isi designer ke public/reports lewat /api/report-template. */
   const saveTemplate = useCallback(
@@ -133,12 +163,6 @@ const ReportDesigner = () => {
     [refreshPreview]
   );
 
-  const saveFromToolbar = useCallback(() => {
-    const designer = designerRef.current;
-    if (!designer?.report) return;
-    void saveTemplate(mrtName, designer.report.saveToJsonString());
-  }, [mrtName, saveTemplate]);
-
   useEffect(() => {
     let dibatalkan = false;
 
@@ -164,9 +188,17 @@ const ReportDesigner = () => {
 
         const options = new Stimulsoft.Designer.StiDesignerOptions();
         options.appearance.fullScreenMode = false;
-        // Tombol Save milik designer tidak boleh membuka dialog nama file:
-        // namanya sudah ditentukan parameter `mrt`.
-        if (options.dictionary) options.dictionary.showDictionary = true;
+        // Bawaannya height "800px", dan itulah sumber area kosong di bawah
+        // designer. Host-nya flex dengan tinggi pasti, jadi 100% aman.
+        options.appearance.height = '100%';
+        options.appearance.width = '100%';
+        // Ctrl+S / tombol Save tidak boleh menanyakan nama file: namanya sudah
+        // ditentukan konvensi (<nama grafis>TEXT.mrt), lihat onSaveReport.
+        options.appearance.showSaveDialog = false;
+        // Dipasang di dua tempat dengan sengaja: ActionSaveAsReport membaca
+        // `options.showSaveDialog` (bentuk yang sudah diratakan), sedangkan
+        // yang didokumentasikan `appearance.showSaveDialog`.
+        (options as any).showSaveDialog = false;
 
         const designer = new Stimulsoft.Designer.StiDesigner(
           options,
@@ -174,27 +206,29 @@ const ReportDesigner = () => {
           false
         );
         designer.report = report;
-        // Save di dalam designer ikut lewat endpoint yang sama, jadi Ctrl+S
-        // pun mendarat di public/reports.
+        // Ctrl+S (dan tombol Save designer) SELALU mendarat di nama text-mode,
+        // apa pun nama file yang sedang dibuka. Jadi membuka template grafis
+        // `LaporanKasGantung.mrt` lalu Ctrl+S menghasilkan
+        // `LaporanKasGantungTEXT.mrt` — template grafisnya tidak pernah
+        // tertimpa, dan tidak ada yang perlu di-rename.
         designer.onSaveReport = (args: any) => {
           args.preventDefault = true;
-          const nama = args?.fileName
-            ? `${String(args.fileName).replace(/\.mrt$/i, '')}.mrt`
-            : mrtName;
-          void saveTemplate(nama, args.report.saveToJsonString());
+          void saveTemplate(mrtName, args.report.saveToJsonString());
         };
         designer.renderHtml('designer-host');
 
         designerRef.current = designer;
 
+        // Pratinjau pertama langsung disusun, tanpa menunggu user menekan apa
+        // pun.
+        refreshRef.current();
+
         if (!adaMrt) {
           setNotice(
             `${mrtName} belum ada${
               baseName ? ` — dibuka dari ${baseName}` : ''
-            }. Simpan untuk membuatnya.`
+            }. Tekan Ctrl+S untuk membuatnya.`
           );
-        } else {
-          setNotice('Tekan "Segarkan pratinjau" untuk melihat hasil cetak.');
         }
       } catch (e: any) {
         setNotice(`Gagal memuat designer: ${e?.message ?? e}`);
@@ -209,6 +243,41 @@ const ReportDesigner = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mrtName, baseName]);
 
+  /**
+   * Pratinjau mengikuti designer sendiri — tidak ada tombol segarkan.
+   *
+   * StiDesigner tidak membuka event "report berubah", tapi StiReport punya
+   * flag `isModified` yang dinyalakannya setiap kali ada yang digeser, diubah
+   * propertinya, atau dihapus. Flag itu yang dipantau: sekali menyala,
+   * dimatikan lagi lalu render dijadwalkan. Membaca satu boolean tiap 400ms
+   * jauh lebih murah daripada men-serialisasi template berulang kali.
+   *
+   * Jeda 600ms sesudah perubahan TERAKHIR: menggeser komponen menghasilkan
+   * puluhan perubahan beruntun, dan yang menarik cuma hasil akhirnya.
+   *
+   * Konsekuensi yang disengaja: karena `isModified` dimatikan di sini,
+   * designer tidak lagi memperingatkan "ada perubahan belum disimpan" saat
+   * ditutup. Itu dapat diterima — ini halaman dev, dan menyimpannya satu
+   * Ctrl+S saja.
+   */
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const pantau = setInterval(() => {
+      const report = designerRef.current?.report;
+      if (!report?.isModified) return;
+
+      report.isModified = false;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => refreshRef.current(), 600);
+    }, 400);
+
+    return () => {
+      clearInterval(pantau);
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
   const adaData = (reportData?.length ?? 0) > 0;
 
   return (
@@ -217,29 +286,6 @@ const ReportDesigner = () => {
         <span className="font-semibold uppercase tracking-wider text-gray-700">
           {mrtName}
         </span>
-        <button
-          type="button"
-          onClick={() => void refreshPreview()}
-          disabled={busy}
-          className="rounded bg-slate-600 px-2 py-1 text-white hover:bg-slate-700 disabled:opacity-50"
-        >
-          Segarkan pratinjau
-        </button>
-        <button
-          type="button"
-          onClick={saveFromToolbar}
-          disabled={busy}
-          className="rounded bg-green-600 px-2 py-1 text-white hover:bg-green-700 disabled:opacity-50"
-        >
-          Simpan ke /reports
-        </button>
-        <button
-          type="button"
-          onClick={() => setPratinjauTampil((v) => !v)}
-          className="rounded border border-gray-300 bg-white px-2 py-1 text-gray-700 hover:bg-gray-50"
-        >
-          {pratinjauTampil ? 'Sembunyikan pratinjau' : 'Tampilkan pratinjau'}
-        </button>
         {!adaData ? (
           <span className="text-amber-700" style={{ textTransform: 'none' }}>
             Data contoh kosong — buka designer dari tombol di grid modulnya
@@ -251,34 +297,31 @@ const ReportDesigner = () => {
             rincian
           </span>
         )}
-        {status ? (
-          <span
-            className="ml-auto text-gray-600"
-            style={{ textTransform: 'none' }}
-          >
-            {status}
-          </span>
-        ) : null}
+        <span
+          className="ml-auto text-gray-500"
+          style={{ textTransform: 'none' }}
+        >
+          {status ??
+            (busy ? 'Menyusun pratinjau…' : `Ctrl+S menyimpan ${mrtName}`)}
+        </span>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-row">
         <div
           id="designer-host"
-          className="report min-h-0 flex-1 overflow-hidden"
+          className="report h-full min-h-0 flex-1 overflow-hidden"
           style={{ textTransform: 'none', fontSize: 'unset' }}
         />
-        {pratinjauTampil ? (
-          <div className="flex w-[46%] min-w-[320px] flex-col border-l border-gray-300">
-            <TextModePreview
-              pages={preview?.pages ?? []}
-              linesPerPage={
-                preview?.options.linesPerPage ?? TEXT_MODE_DEFAULTS.linesPerPage
-              }
-              cpi={preview?.options.cpi ?? TEXT_MODE_DEFAULTS.cpi}
-              notice={notice}
-            />
-          </div>
-        ) : null}
+        <div className="flex w-[46%] min-w-[320px] flex-col border-l border-gray-300">
+          <TextModePreview
+            pages={preview?.pages ?? []}
+            linesPerPage={
+              preview?.options.linesPerPage ?? TEXT_MODE_DEFAULTS.linesPerPage
+            }
+            cpi={preview?.options.cpi ?? TEXT_MODE_DEFAULTS.cpi}
+            notice={notice}
+          />
+        </div>
       </div>
     </div>
   );
