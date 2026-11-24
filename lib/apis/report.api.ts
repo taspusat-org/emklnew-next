@@ -329,3 +329,19 @@ export const generateDaftarBankExportFn = async (
   const response = await api2.post('/daftarbank/export', payload);
   return response.data;
 };
+
+/** Cetak laporan Kode Pajak di background — lihat generateGroupbiayaextraReportFn. */
+export const generateKodePajakReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/kodepajak/report', payload);
+  return response.data;
+};
+
+/** Export Excel Kode Pajak di background — lihat generateAlatbayarExportFn. */
+export const generateKodePajakExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/kodepajak/export', payload);
+  return response.data;
+};
