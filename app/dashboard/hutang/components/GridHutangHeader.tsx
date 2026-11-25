@@ -100,7 +100,6 @@ import {
   generateHutangExportFn,
   generateHutangReportFn
 } from '@/lib/apis/report.api';
-import { useReportDesigner } from '@/hooks/useReportDesigner';
 import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
 import JsxParser from 'react-jsx-parser';
 import {
@@ -144,14 +143,6 @@ const GridHutangHeader = () => {
   const searchParams = useSearchParams();
   const { generateReport, generateExport } = useReportPdfContext();
 
-  // Hanya untuk tombol Designer (mode dev).
-  const { aksiDesigner } = useReportDesigner({
-    label: 'Hutang',
-    graphicMrt: 'LaporanHutang.mrt',
-    judul: 'Bukti Hutang',
-    fetchHeader: getHutangHeaderByIdFn,
-    fetchDetail: (nobukti) => getHutangDetailFn({ filters: { nobukti } })
-  });
   const { data: session, status } = useSession();
 
   const [totalPages, setTotalPages] = useState(1);

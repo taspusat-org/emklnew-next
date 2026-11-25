@@ -79,22 +79,38 @@ penanda — kolomnya akan bergeser.
 
 ## Designer template (khusus mode dev)
 
-`/reports/designer?mrt=<Nama>TEXT.mrt&base=<Nama>.mrt`
+**Tidak ada kode apa pun yang perlu ditambah di modul.** Tombol **Designer**
+ada di toolbar viewer untuk SEMUA modul yang memakai job report background,
+dan hanya muncul saat `next dev` — di production cabangnya hilang dari bundle
+(`process.env.NODE_ENV` di-inline saat build), bukan disembunyikan CSS.
 
-- Dibuka dari tombol **Designer** di toolbar grid. Tombolnya disediakan
-  `useReportDesigner` dan **kosong di production** (`process.env.NODE_ENV`),
-  jadi hilang dari bundle, bukan disembunyikan CSS.
-- Template diambil & disimpan lewat backend: `GET/POST /report/template/:name`.
-  Menyimpan **ditolak backend di production**.
-- **Ctrl+S selalu menyimpan ke nama TEXT**, apa pun file yang sedang dibuka.
-  Jadi membuka template grafis lalu Ctrl+S membuat versi TEXT-nya tanpa pernah
-  menimpa yang grafis — dan tidak ada `.mrt` yang perlu di-rename.
+Alurnya:
+
+1. Cetak laporan apa pun seperti biasa.
+2. Di viewer, klik **Designer** → `/reports/designer?job=<jobId>`.
+3. Designer terbuka dengan template **dan data yang persis dirender job itu**
+   (bukan hasil fetch ulang yang bisa berbeda). Kalau versi TEXT-nya belum
+   ada, dibuka dari template grafisnya sebagai titik awal.
+4. **Ctrl+S** → tersimpan sebagai `<nama>TEXT.mrt` di backend. Template grafis
+   tidak pernah tertimpa, dan tidak ada `.mrt` yang perlu di-rename.
+5. Cetak ulang → tab Text Mode muncul.
+
+Detail yang menopangnya:
+
+- Backend menyimpan template + dataset job **hanya di luar production**
+  (`DESIGNER_ENABLED` di `report-job.service.ts`), dan ikut terhapus bersama
+  TTL job store. Diambil lewat `GET /report/job/:jobId/data` (AuthGuard,
+  ditolak di production).
+- Menyimpan lewat `POST /report/template/:name`, juga ditolak di production.
 - Pratinjau **mengikuti designer sendiri**, tanpa tombol segarkan: flag
   `StiReport.isModified` dipantau tiap 400 ms, render dijadwalkan 600 ms
   setelah perubahan terakhir.
 - Pratinjau dirender di BROWSER (karena itu converter perlu dua salinan) tapi
   memakai `textModeDefaults` yang dikirim backend, supaya angkanya sama dengan
   yang dipakai mencetak.
+
+Jalur manual masih ada untuk membuka template tanpa data:
+`/reports/designer?mrt=<Nama>TEXT.mrt&base=<Nama>.mrt`.
 
 ## Setelan cetak
 
@@ -114,8 +130,7 @@ Kalau satu modul butuh beda, kirim lewat `textModeOptions` pada
 | `components/custom-ui/CustomPrintText.tsx` | Dialog pilih printer + `buildReportTextPages` (pratinjau). |
 | `components/custom-ui/TextModePreview.tsx` | Gambar grid karakter: kotak per form, penggaris kolom, baris merah = cetak ditolak. |
 | `hooks/useReportTextMode.ts` | Keadaan tab Grafis/Text di viewer. |
-| `hooks/useReportDesigner.ts` | Tombol Designer (dev-only) + data contohnya. |
-| `app/reports/designer/page.tsx` | Designer + pratinjau berdampingan. |
+| `app/reports/designer/page.tsx` | Designer + pratinjau berdampingan, dibuka dengan `?job=`. |
 
 ## Jebakan yang sudah pernah menggigit
 

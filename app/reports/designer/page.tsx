@@ -12,19 +12,19 @@
  * mendarat di nama text-mode, jadi template grafis yang dipakai sebagai titik
  * awal tidak pernah tertimpa dan tidak ada yang perlu di-rename.
  *
- * TIDAK terikat satu modul. Template dan data contohnya datang dari luar:
+ * TIDAK terikat satu modul, dan tidak butuh kode apa pun di modul.
+ *
+ *   /reports/designer?job=<jobId>
+ *
+ * Dibuka dari tombol Designer di toolbar viewer (hanya mode dev). Yang dibawa
+ * cuma jobId laporan yang sedang tampil; backend memegang template-nya DAN
+ * data yang persis dirender job itu, lalu menurunkan nama template text-mode
+ * lewat konvensi. Jadi yang digambar di designer sama dengan yang barusan
+ * dicetak — bukan hasil fetch ulang yang bisa berbeda.
+ *
+ * Jalur manual masih ada untuk membuka template tanpa data:
  *
  *   /reports/designer?mrt=LaporanKasGantungTEXT.mrt&base=LaporanKasGantung.mrt
- *
- *   mrt  = template text-mode yang didesain & disimpan. Kalau belum ada,
- *          designer dibuka dengan isi `base` sebagai titik awal.
- *   base = template awal (opsional), yaitu .mrt grafis modul itu apa adanya.
- *
- * Data contohnya dibaca dari Redux `state.report` (`reportData` +
- * `detailDataReport`) — slice yang memang sudah dipersist dan sudah diisi
- * grid-grid lewat `setReportData` / `setDetailDataReport`. Jadi menambah modul
- * ke designer ini tidak butuh kode baru di modul: cukup dispatch data lalu buka
- * URL di atas.
  */
 
 import 'stimulsoft-reports-js/Css/stimulsoft.designer.office2013.whiteblue.css';
@@ -32,10 +32,9 @@ import 'stimulsoft-reports-js/Css/stimulsoft.viewer.office2013.whiteblue.css';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { useSelector } from 'react-redux';
-import { RootState } from '@/lib/store/store';
 import { loadStimulsoft } from '@/lib/utils/report-text-mode';
 import {
+  getReportJobDesignerDataFn,
   getReportTemplateFn,
   saveReportTemplateFn,
   type ReportTemplate
@@ -49,16 +48,23 @@ import {
 } from '@/components/custom-ui/CustomPrintText';
 import TextModePreview from '@/components/custom-ui/TextModePreview';
 
-const DEFAULT_MRT = 'LaporanKasGantungTEXT.mrt';
-
 const ReportDesigner = () => {
   const params = useSearchParams();
-  const { reportData, detailDataReport } = useSelector(
-    (state: RootState) => state.report
-  );
 
-  const mrtName = params.get('mrt')?.trim() || DEFAULT_MRT;
-  const baseName = params.get('base')?.trim() || null;
+  // Dibuka dari tombol Designer di toolbar viewer: satu-satunya yang dibawa
+  // adalah jobId laporan yang sedang tampil. Template dan datanya diambil dari
+  // job itu, jadi yang digambar di designer sama persis dengan yang barusan
+  // dicetak — bukan hasil fetch ulang yang bisa berbeda.
+  const jobId = params.get('job')?.trim() || null;
+  // Jalur manual (tanpa job): berguna untuk membuka template tanpa data.
+  const mrtParam = params.get('mrt')?.trim() || null;
+  const baseParam = params.get('base')?.trim() || null;
+
+  const [mrtName, setMrtName] = useState<string>(mrtParam ?? '');
+  const tablesRef = useRef<Record<string, any[]>>({});
+  // Jumlahnya dipegang state, bukan dibaca dari ref saat render: ref tidak
+  // memicu render ulang, jadi angkanya akan terus 0.
+  const [jumlah, setJumlah] = useState({ data: 0, detail: 0 });
 
   const designerRef = useRef<any>(null);
   const stimulsoftRef = useRef<any>(null);
@@ -79,17 +85,11 @@ const ReportDesigner = () => {
   const antreRef = useRef(false);
 
   /** Dataset contoh untuk dictionary designer & pratinjau. */
-  const buildDataSet = useCallback(
-    (Stimulsoft: any) => {
-      const dataSet = new Stimulsoft.System.Data.DataSet('Data');
-      dataSet.readJson({
-        data: reportData ?? [],
-        detail: detailDataReport ?? []
-      });
-      return dataSet;
-    },
-    [reportData, detailDataReport]
-  );
+  const buildDataSet = useCallback((Stimulsoft: any) => {
+    const dataSet = new Stimulsoft.System.Data.DataSet('Data');
+    dataSet.readJson(tablesRef.current);
+    return dataSet;
+  }, []);
 
   /**
    * Pratinjau dirender dari SALINAN report, bukan dari report yang sedang
@@ -180,13 +180,29 @@ const ReportDesigner = () => {
 
         const report = new Stimulsoft.Report.StiReport();
 
-        // Template tinggal di backend, jadi diambil lewat API — bukan
-        // /reports/*.mrt milik frontend, yang sudah tidak ada lagi. Kalau
-        // versi TEXT-nya belum ada, designer dibuka dengan isi template grafis
-        // sebagai titik awal.
-        let tpl: ReportTemplate = await getReportTemplateFn(mrtName);
+        // Template + data diambil dari job yang barusan mencetak. Nama
+        // template TEXT-nya diturunkan backend lewat konvensi, jadi designer
+        // tidak perlu tahu modul apa ini.
+        let namaText = mrtParam ?? '';
+        let namaDasar = baseParam;
+        if (jobId) {
+          const job = await getReportJobDesignerDataFn(jobId);
+          if (dibatalkan) return;
+          namaText = job.textMrtName;
+          namaDasar = job.mrtName;
+          tablesRef.current = job.tables ?? {};
+          setJumlah({
+            data: job.tables?.data?.length ?? 0,
+            detail: job.tables?.detail?.length ?? 0
+          });
+        }
+        setMrtName(namaText);
+
+        // Versi TEXT dipakai kalau sudah ada; kalau belum, designer dibuka
+        // dengan isi template grafis sebagai titik awal.
+        let tpl: ReportTemplate = await getReportTemplateFn(namaText);
         const adaMrt = tpl.exists;
-        if (!adaMrt && baseName) tpl = await getReportTemplateFn(baseName);
+        if (!adaMrt && namaDasar) tpl = await getReportTemplateFn(namaDasar);
         if (dibatalkan) return;
 
         if (tpl.content) report.load(tpl.content);
@@ -232,7 +248,7 @@ const ReportDesigner = () => {
         // tertimpa, dan tidak ada yang perlu di-rename.
         designer.onSaveReport = (args: any) => {
           args.preventDefault = true;
-          void saveTemplate(mrtName, args.report.saveToJsonString());
+          void saveTemplate(namaText, args.report.saveToJsonString());
         };
         designer.renderHtml('designer-host');
 
@@ -244,8 +260,8 @@ const ReportDesigner = () => {
 
         if (!adaMrt) {
           setNotice(
-            `${mrtName} belum ada${
-              baseName ? ` — dibuka dari ${baseName}` : ''
+            `${namaText} belum ada${
+              namaDasar ? ` — dibuka dari ${namaDasar}` : ''
             }. Tekan Ctrl+S untuk membuatnya.`
           );
         }
@@ -260,7 +276,7 @@ const ReportDesigner = () => {
     // buildDataSet ikut berubah tiap data Redux berubah; designer sengaja
     // dibangun sekali per template supaya pekerjaan user tidak hilang.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mrtName, baseName]);
+  }, [jobId, mrtParam, baseParam]);
 
   /**
    * Pratinjau mengikuti designer sendiri — tidak ada tombol segarkan.
@@ -297,23 +313,20 @@ const ReportDesigner = () => {
     };
   }, []);
 
-  const adaData = (reportData?.length ?? 0) > 0;
-
   return (
     <div className="flex h-screen w-screen flex-col">
       <div className="flex flex-row items-center gap-2 border-b border-gray-300 bg-gray-100 px-2 py-1 text-xs">
         <span className="font-semibold uppercase tracking-wider text-gray-700">
-          {mrtName}
+          {mrtName || 'Designer'}
         </span>
-        {!adaData ? (
+        {jumlah.data === 0 ? (
           <span className="text-amber-700" style={{ textTransform: 'none' }}>
-            Data contoh kosong — buka designer dari tombol di grid modulnya
-            supaya rincian ikut tergambar.
+            Data contoh kosong — buka designer lewat tombol Designer di viewer
+            laporan supaya rinciannya ikut tergambar.
           </span>
         ) : (
           <span className="text-gray-500" style={{ textTransform: 'none' }}>
-            {reportData.length} baris data, {detailDataReport?.length ?? 0}{' '}
-            rincian
+            {jumlah.data} baris data, {jumlah.detail} rincian
           </span>
         )}
         <span

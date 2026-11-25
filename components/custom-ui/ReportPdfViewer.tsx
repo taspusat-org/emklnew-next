@@ -31,6 +31,8 @@ interface ReportPdfViewerProps {
   textUrl?: string;
   filename?: string;
   paper?: { widthMm: number; heightMm: number };
+  /** Job yang menghasilkan laporan ini, untuk tombol Designer (dev). */
+  jobId?: string;
 }
 
 /**
@@ -47,7 +49,8 @@ function ReportPdfViewerContent({
   textPdfUrl,
   textUrl,
   filename,
-  paper
+  paper,
+  jobId
 }: {
   url: string;
   onExport?: () => void | Promise<void>;
@@ -57,6 +60,7 @@ function ReportPdfViewerContent({
   textUrl?: string;
   filename?: string;
   paper?: { widthMm: number; heightMm: number };
+  jobId?: string;
 }) {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
@@ -83,7 +87,8 @@ function ReportPdfViewerContent({
     printPluginInstance,
     zoomPluginInstance,
     activePdfUrl,
-    textMode
+    textMode,
+    jobId
   );
 
   return (
@@ -251,7 +256,8 @@ const ReportPdfViewer: React.FC<ReportPdfViewerProps> = ({
   textPdfUrl,
   textUrl,
   filename,
-  paper
+  paper,
+  jobId
 }) => {
   if (!isOpen) return null;
 
@@ -286,6 +292,7 @@ const ReportPdfViewer: React.FC<ReportPdfViewerProps> = ({
           textUrl={textUrl}
           filename={filename}
           paper={paper}
+          jobId={jobId}
           title={title}
           onExport={onExport}
           onClose={onClose}

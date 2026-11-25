@@ -57,9 +57,23 @@ export const HeaderPdfViewer = (
   printInstance: PrintPlugin,
   zoomInstance: ZoomPlugin,
   pdfUrl?: string | null,
-  textMode?: ReportTextModeViewer | null
+  textMode?: ReportTextModeViewer | null,
+  jobId?: string | null
 ) => {
   const [isPrintTextOpen, setIsPrintTextOpen] = useState(false);
+
+  // Tombol Designer template text-mode. HANYA mode dev: mendesain template itu
+  // pekerjaan developer. `process.env.NODE_ENV` di-inline saat build, jadi di
+  // production cabang ini hilang dari bundle — bukan disembunyikan CSS.
+  // Berlaku untuk SEMUA modul tanpa kode tambahan: yang dibutuhkan cuma jobId
+  // laporan yang sedang tampil, dan backend yang memegang template + datanya.
+  const bisaDesigner = process.env.NODE_ENV === 'development' && Boolean(jobId);
+  const bukaDesigner = () => {
+    window.open(
+      `/reports/designer?job=${encodeURIComponent(jobId!)}`,
+      '_blank'
+    );
+  };
 
   // Tombol pindah mode cuma relevan kalau modulnya memang punya laporan
   // text-mode (template *TEXT.mrt-nya ada).
@@ -682,6 +696,17 @@ export const HeaderPdfViewer = (
                       </button>
                     )}
                   </Download>
+
+                  {bisaDesigner ? (
+                    <button
+                      onClick={bukaDesigner}
+                      title="Desain template text mode dari laporan ini"
+                      className="flex flex-row items-center gap-1 rounded bg-slate-600 px-2 py-0.5 text-white transition-colors hover:bg-slate-700 lg:gap-2 lg:px-3 lg:py-1"
+                    >
+                      <FaFileAlt className="text-xs lg:text-sm" />
+                      <span className="hidden text-sm lg:inline">Designer</span>
+                    </button>
+                  ) : null}
 
                   {/* Tab mode tampilan. Hanya muncul di modul yang memang
                       punya laporan text-mode (template *TEXT.mrt-nya ada); di

@@ -76,7 +76,6 @@ import {
   getKasGantungHeaderByIdFn,
   getKasGantungHeaderFn
 } from '@/lib/apis/kasgantungheader.api';
-import { useReportDesigner } from '@/hooks/useReportDesigner';
 import FilterOptions from '@/components/custom-ui/FilterOptions';
 import FilterInput from '@/components/custom-ui/FilterInput';
 import DraggableColumn from '@/components/custom-ui/DraggableColumns';
@@ -143,16 +142,6 @@ const GridKasGantungHeader = () => {
   const suppressScrollRef = useRef(false);
   const isPageTransitionRef = useRef(false);
   const { generateReport, generateExport } = useReportPdfContext();
-
-  // Hanya untuk tombol Designer (mode dev): memasok data contoh ke designer
-  // template text-mode. Cetaknya sendiri tidak lewat sini.
-  const { aksiDesigner } = useReportDesigner({
-    label: 'Kas Gantung',
-    graphicMrt: 'LaporanKasGantung.mrt',
-    judul: 'PT.TRANSPORINDO AGUNG SEJAHTERA',
-    fetchHeader: getKasGantungHeaderByIdFn,
-    fetchDetail: (nobukti) => getKasGantungDetailFn({ filters: { nobukti } })
-  });
 
   const lastScrollTopRef = useRef<number>(0);
   const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -3350,10 +3339,7 @@ const GridKasGantungHeader = () => {
                 icon: <FaFileExport />,
                 onClick: () => handleExportExcel(),
                 className: 'bg-green-600 hover:bg-green-700'
-              },
-              // Tombol Designer template text-mode. Kosong di production —
-              // lihat aksiDesigner di useReportDesigner.
-              ...aksiDesigner(checkedRows, rows)
+              }
             ]}
           />
           {isLoadingData ? <LoadRowsRenderer /> : null}

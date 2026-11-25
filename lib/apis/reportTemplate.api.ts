@@ -41,3 +41,24 @@ export const saveReportTemplateFn = async (
   );
   return response.data;
 };
+
+/**
+ * Template + data yang dipakai sebuah job report, untuk membuka designer dari
+ * viewer. Hanya tersedia di luar production — lihat DESIGNER_ENABLED di
+ * backend. Job-nya kedaluwarsa bersama TTL job store (10 menit).
+ */
+export interface ReportJobDesignerData {
+  /** Template grafis yang dirender job ini, apa adanya. */
+  mrtName: string;
+  /** Nama template text-mode menurut konvensi backend. */
+  textMrtName: string;
+  /** Tabel yang dirender: { data: [...], detail: [...] }. */
+  tables: Record<string, any[]>;
+}
+
+export const getReportJobDesignerDataFn = async (
+  jobId: string
+): Promise<ReportJobDesignerData> => {
+  const response = await api2.get(`/report/job/${jobId}/data`);
+  return response.data;
+};

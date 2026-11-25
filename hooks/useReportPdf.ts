@@ -62,6 +62,11 @@ export interface ReportViewer {
   filename?: string;
   /** Ukuran halaman template .mrt, diteruskan ke Print Agent. */
   paper?: { widthMm: number; heightMm: number };
+  /**
+   * Job yang menghasilkan laporan ini. Dipakai tombol Designer di toolbar
+   * viewer untuk mengambil template + data yang PERSIS dirender job itu.
+   */
+  jobId?: string;
 }
 
 export interface GenerateReportOptions {

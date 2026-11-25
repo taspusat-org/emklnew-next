@@ -108,7 +108,8 @@ function ReportToastItem({
       textPdfUrl: toast.textPdfUrl,
       textUrl: toast.textUrl,
       filename: toast.filename,
-      paper: toast.paper
+      paper: toast.paper,
+      jobId: toast.jobId
     });
     onDismiss(toast.jobId);
   };
