@@ -38,10 +38,8 @@ import {
 
 import { MdFullscreen } from 'react-icons/md';
 
-import CustomPrintTextModal from '@/components/custom-ui/CustomPrintText';
-import { PRINT_TEXT_MODE, downloadTextBlob } from '@/lib/apis/printAgent';
+import ReportModeTabs from '@/components/custom-ui/ReportModeTabs';
 import type { ReportTextModeViewer } from '@/hooks/useReportTextMode';
-import { cn } from '@/lib/utils';
 
 // Fungsi untuk membuat instance custom layout plugin
 // Parameter: onExport - callback dinamis untuk handle export (bisa disesuaikan per konteks/halaman)
@@ -60,8 +58,6 @@ export const HeaderPdfViewer = (
   textMode?: ReportTextModeViewer | null,
   jobId?: string | null
 ) => {
-  const [isPrintTextOpen, setIsPrintTextOpen] = useState(false);
-
   // Tombol Designer template text-mode. HANYA mode dev: mendesain template itu
   // pekerjaan developer. `process.env.NODE_ENV` di-inline saat build, jadi di
   // production cabang ini hilang dari bundle — bukan disembunyikan CSS.
@@ -77,51 +73,14 @@ export const HeaderPdfViewer = (
 
   // Tombol pindah mode cuma relevan kalau modulnya memang punya laporan
   // text-mode (template *TEXT.mrt-nya ada).
+  //
+  // Toolbar ini HANYA dipakai di mode grafis. Begitu user pindah ke Text,
+  // viewer menggantinya dengan ReportTextViewer yang punya toolbar sendiri —
+  // di mode itu tidak ada PDF sama sekali, jadi slot nomor halaman, zoom, dan
+  // download milik @react-pdf-viewer tidak punya dokumen untuk dipegang.
   const hasTextMode = Boolean(textMode?.available);
-  const isTextMode = hasTextMode && textMode?.mode === 'text';
 
-  /**
-   * Cetak text-mode. Tujuannya ditentukan PRINT_TEXT_MODE di printAgent.ts:
-   *   'agent'    -> buka dialog pilih printer lalu kirim RAW ke Print Agent.
-   *   'download' -> unduh .txt-nya saja, untuk memeriksa isi tanpa printer.
-   */
-  const handlePrintText = async () => {
-    if (!textMode?.textUrl) {
-      alert('Laporan text mode belum tersedia');
-      return;
-    }
-
-    if (PRINT_TEXT_MODE === 'download') {
-      try {
-        const res = await fetch(textMode.textUrl);
-        const blob = await res.blob();
-        downloadTextBlob(
-          blob,
-          textMode.filename ?? `laporan_${Date.now()}.txt`
-        );
-      } catch (error) {
-        console.error('Error downloading report text:', error);
-        alert('Gagal mengunduh file teks laporan');
-      }
-      return;
-    }
-
-    setIsPrintTextOpen(true);
-  };
-
-  /**
-   * SATU tombol PRINT untuk dua mode — tidak ada "Print Text" terpisah.
-   * GRAPHIC -> cetak PDF seperti biasa. TEXT -> cetak dot-matrix. Yang tampil
-   * di viewer dan yang dicetak selalu dokumen yang sama, jadi user tidak bisa
-   * salah cetak.
-   */
-  const handlePrint = () => {
-    if (isTextMode) {
-      void handlePrintText();
-      return;
-    }
-    onPrint();
-  };
+  const handlePrint = () => onPrint();
 
   // Listener Ctrl+P dipasang sekali (deps []), jadi closure-nya cepat basi.
   // Ref ini selalu menunjuk handlePrint versi render terakhir supaya pintasan
@@ -524,13 +483,13 @@ export const HeaderPdfViewer = (
               {hasTextMode ? (
                 <button
                   onClick={() => {
-                    textMode?.setMode(isTextMode ? 'grafis' : 'text');
+                    textMode?.setMode('text');
                     setIsMenuOpen(false);
                   }}
                   className="flex w-full items-center gap-2 px-3 py-2 text-xs text-gray-700 transition-colors hover:bg-gray-100"
                 >
                   <FaFileAlt className="text-slate-600" />
-                  <span>{isTextMode ? 'Grafis Mode' : 'Text Mode'}</span>
+                  <span>Text Mode</span>
                 </button>
               ) : null}
 
@@ -681,13 +640,13 @@ export const HeaderPdfViewer = (
               {/* Right section: Additional controls */}
               <div className="flex flex-1 items-center justify-end gap-0.5 sm:gap-1 md:gap-2">
                 {/* Normal buttons for Tablet and Desktop - Hidden on mobile */}
-                <div className="hidden items-center gap-1 sm:flex lg:gap-2">
+                <div className="hidden shrink-0 items-center gap-1 sm:flex lg:gap-2">
                   <Download>
                     {(props) => (
                       <button
                         onClick={props.onClick}
                         aria-label="Download"
-                        className="flex flex-row items-center gap-1 rounded bg-green-600 px-2 py-0.5 text-white transition-colors hover:bg-green-800 lg:gap-2 lg:px-3 lg:py-1"
+                        className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-green-600 px-2 py-0.5 text-white transition-colors hover:bg-green-800 lg:gap-2 lg:px-3 lg:py-1"
                       >
                         <FaDownload className="text-xs lg:text-sm" />
                         <span className="hidden text-sm lg:inline">
@@ -701,7 +660,7 @@ export const HeaderPdfViewer = (
                     <button
                       onClick={bukaDesigner}
                       title="Desain template text mode dari laporan ini"
-                      className="flex flex-row items-center gap-1 rounded bg-slate-600 px-2 py-0.5 text-white transition-colors hover:bg-slate-700 lg:gap-2 lg:px-3 lg:py-1"
+                      className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-slate-600 px-2 py-0.5 text-white transition-colors hover:bg-slate-700 lg:gap-2 lg:px-3 lg:py-1"
                     >
                       <FaFileAlt className="text-xs lg:text-sm" />
                       <span className="hidden text-sm lg:inline">Designer</span>
@@ -710,57 +669,20 @@ export const HeaderPdfViewer = (
 
                   {/* Tab mode tampilan. Hanya muncul di modul yang memang
                       punya laporan text-mode (template *TEXT.mrt-nya ada); di
-                      modul lain toolbar ini sama persis seperti sebelumnya.
-                      Default-nya Text Mode, tapi user bebas pindah ke Grafis.
-                      Yang tampil di viewer DAN yang dicetak tombol Print
-                      sama-sama ikut tab yang aktif. */}
-                  {hasTextMode ? (
-                    <div
-                      className="flex flex-row items-center overflow-hidden rounded border border-slate-400"
-                      role="tablist"
-                      aria-label="Mode tampilan laporan"
-                    >
-                      <button
-                        role="tab"
-                        onClick={() => textMode?.setMode('grafis')}
-                        aria-selected={!isTextMode}
-                        title="Tampilkan & cetak laporan grafis"
-                        className={cn(
-                          'px-2 py-0.5 text-xs transition-colors lg:px-3 lg:py-1 lg:text-sm',
-                          !isTextMode
-                            ? 'bg-slate-600 text-white'
-                            : 'bg-white text-slate-600 hover:bg-slate-100'
-                        )}
-                      >
-                        Grafis Mode
-                      </button>
-                      <button
-                        role="tab"
-                        onClick={() => textMode?.setMode('text')}
-                        aria-selected={isTextMode}
-                        title="Tampilkan & cetak laporan text mode (dot matrix)"
-                        className={cn(
-                          'px-2 py-0.5 text-xs transition-colors lg:px-3 lg:py-1 lg:text-sm',
-                          isTextMode
-                            ? 'bg-slate-600 text-white'
-                            : 'bg-white text-slate-600 hover:bg-slate-100'
-                        )}
-                      >
-                        Text Mode
-                      </button>
-                    </div>
+                      modul lain toolbar ini sama persis seperti sebelumnya. */}
+                  {hasTextMode && textMode ? (
+                    <ReportModeTabs
+                      mode={textMode.mode}
+                      onChange={textMode.setMode}
+                    />
                   ) : null}
 
                   <printInstance.Print>
                     {(props: RenderPrintProps) => (
                       <button
                         onClick={handlePrint}
-                        title={
-                          isTextMode
-                            ? 'Cetak text mode ke printer dot matrix'
-                            : 'Cetak laporan grafis'
-                        }
-                        className="flex flex-row items-center gap-1 rounded bg-cyan-500 px-2 py-0.5 text-white transition-colors hover:bg-cyan-700 lg:gap-2 lg:px-3 lg:py-1"
+                        title="Cetak laporan grafis"
+                        className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-cyan-500 px-2 py-0.5 text-white transition-colors hover:bg-cyan-700 lg:gap-2 lg:px-3 lg:py-1"
                       >
                         <FaPrint className="text-xs lg:text-sm" />
                         <span className="hidden text-sm lg:inline">Print</span>
@@ -770,7 +692,7 @@ export const HeaderPdfViewer = (
 
                   <button
                     onClick={onExport}
-                    className="flex flex-row items-center gap-1 rounded bg-orange-500 px-2 py-0.5 text-white transition-colors hover:bg-orange-700 lg:gap-2 lg:px-3 lg:py-1"
+                    className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-orange-500 px-2 py-0.5 text-white transition-colors hover:bg-orange-700 lg:gap-2 lg:px-3 lg:py-1"
                   >
                     <FaFileExport className="text-xs lg:text-sm" />
                     <span className="hidden text-sm lg:inline">Export</span>
@@ -778,7 +700,7 @@ export const HeaderPdfViewer = (
                   {pdfUrl ? (
                     <button
                       onClick={handleSharePdf}
-                      className="flex flex-row items-center gap-1 rounded bg-purple-500 px-2 py-0.5 text-white transition-colors hover:bg-purple-700 lg:gap-2 lg:px-3 lg:py-1"
+                      className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-purple-500 px-2 py-0.5 text-white transition-colors hover:bg-purple-700 lg:gap-2 lg:px-3 lg:py-1"
                     >
                       <FaShare className="text-xs lg:text-sm" />
                       <span className="hidden text-sm lg:inline">Share</span>
@@ -816,18 +738,6 @@ export const HeaderPdfViewer = (
                   )}
                 </EnterFullScreen>
               </div>
-
-              {/* Dialog cetak dot-matrix, hanya untuk modul yang punya
-                    laporan text-mode. Letaknya di dalam toolbar tidak
-                    berpengaruh: isinya di-portal ke document.body. */}
-              {textMode?.textUrl ? (
-                <CustomPrintTextModal
-                  isOpen={isPrintTextOpen}
-                  onClose={() => setIsPrintTextOpen(false)}
-                  textUrl={textMode.textUrl}
-                  paper={textMode.paper}
-                />
-              ) : null}
             </div>
           );
         }}

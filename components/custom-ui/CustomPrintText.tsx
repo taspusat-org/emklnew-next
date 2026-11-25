@@ -62,6 +62,10 @@ import {
   cpiToZoomX,
   interleaveCpiPages
 } from '@/lib/utils/mrt-converter';
+import {
+  TEXT_MODE_DEFAULTS as TEXT_MODE_BAWAAN,
+  pecahHalamanTeks
+} from '@/lib/utils/report-text-mode';
 
 // ============================================================================
 // KONFIGURASI CETAK TEXT-MODE — SEMUA DI SINI, TIDAK DI GRID
@@ -128,13 +132,11 @@ export interface TextModeOptions {
   preserveTableBlanks?: boolean;
 }
 
-export const TEXT_MODE_DEFAULTS: Required<TextModeOptions> = {
-  linesPerPage: 33,
-  tableBodyRows: [6, 3],
-  cpi: 12,
-  useZoomX: true,
-  preserveTableBlanks: true
-};
+// Angkanya sendiri ada di lib/utils/report-text-mode.ts — modul tanpa
+// dependensi, supaya viewer & hook bisa memakainya tanpa ikut menyeret dialog
+// cetak ini beserta mrt-converter ke dalam bundle-nya.
+export const TEXT_MODE_DEFAULTS: Required<TextModeOptions> =
+  TEXT_MODE_BAWAAN as Required<TextModeOptions>;
 
 /**
  * Hasil exportDocumentAsync(Text) bisa datang sebagai string, Uint8Array,
@@ -228,20 +230,7 @@ export async function buildReportTextPages(
     styleMarkers: PRINT_TEXT_MARKERS_ENABLED ? 'convert' : false
   });
 
-  const pages = converted
-    .split('\f')
-    .filter((isi) => /\S/.test(isi))
-    .map((isi) => {
-      const baris = isi.split('\n').map((b) => b.replace(/\r$/, ''));
-      // Baris kosong di ujung halaman tidak ada gunanya di layar: form feed
-      // sesudahnya yang membawa kertas ke form berikutnya.
-      while (baris.length > 0 && !/\S/.test(baris[baris.length - 1])) {
-        baris.pop();
-      }
-      return baris;
-    });
-
-  return { pages, options: merged };
+  return { pages: pecahHalamanTeks(converted), options: merged };
 }
 
 /** Pesan untuk user awam kalau Print Agent belum terpasang di PC-nya. */

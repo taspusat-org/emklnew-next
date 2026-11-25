@@ -46,22 +46,27 @@ export interface ReportToast {
   onExport?: ReportExportHandler;
   error?: string;
   /** Berkas text mode, hanya terisi kalau modulnya punya template TEXT. */
-  textPdfUrl?: string;
   textUrl?: string;
   paper?: { widthMm: number; heightMm: number };
+  linesPerPage?: number;
+  cpi?: number;
 }
 
 export interface ReportViewer {
   url: string;
   title: string;
   onExport?: ReportExportHandler;
-  /** PDF layout text mode, untuk tab Text Mode di toolbar viewer. */
-  textPdfUrl?: string;
-  /** .txt ESC/P yang dikirim ke Print Agent saat tab Text Mode aktif. */
+  /**
+   * .txt ESC/P: digambar di tab Text Mode DAN dikirim ke Print Agent saat
+   * dicetak — satu berkas untuk dua-duanya, jadi yang dilihat = yang dicetak.
+   */
   textUrl?: string;
   filename?: string;
   /** Ukuran halaman template .mrt, diteruskan ke Print Agent. */
   paper?: { widthMm: number; heightMm: number };
+  /** Tinggi form & pitch yang dipakai backend saat merakit .txt-nya. */
+  linesPerPage?: number;
+  cpi?: number;
   /**
    * Job yang menghasilkan laporan ini. Dipakai tombol Designer di toolbar
    * viewer untuk mengambil template + data yang PERSIS dirender job itu.
@@ -126,9 +131,10 @@ export function useReportPdf() {
       downloadPath: string,
       kind: ReportToastKind,
       textPaths?: {
-        textPdfUrl?: string;
         textUrl?: string;
         paper?: { widthMm: number; heightMm: number };
+        linesPerPage?: number;
+        cpi?: number;
       }
     ) => {
       const berkas = KIND_LABEL[kind];
@@ -146,15 +152,13 @@ export function useReportPdf() {
         // Berkas text mode diambil dari job yang SAMA. Kegagalannya tidak
         // membatalkan laporan: PDF grafisnya tetap tampil, cuma tab Text Mode
         // yang tidak muncul.
-        let textPdfUrl: string | undefined;
         let textUrl: string | undefined;
-        if (textPaths?.textPdfUrl && textPaths.textUrl) {
+        if (textPaths?.textUrl) {
           try {
-            const [textPdf, text] = await Promise.all([
-              downloadReportFileFn(textPaths.textPdfUrl, PDF_MIME),
-              downloadReportFileFn(textPaths.textUrl, 'text/plain')
-            ]);
-            textPdfUrl = URL.createObjectURL(textPdf.blob);
+            const text = await downloadReportFileFn(
+              textPaths.textUrl,
+              'text/plain'
+            );
             textUrl = URL.createObjectURL(text.blob);
           } catch (err) {
             console.error('[report] gagal mengunduh berkas text mode:', err);
@@ -167,9 +171,10 @@ export function useReportPdf() {
           percent: 100,
           blobUrl,
           filename,
-          textPdfUrl,
           textUrl,
-          paper: textPdfUrl ? textPaths?.paper : undefined
+          paper: textUrl ? textPaths?.paper : undefined,
+          linesPerPage: textPaths?.linesPerPage,
+          cpi: textPaths?.cpi
         });
       } catch (err: any) {
         updateToast(jobId, {
@@ -202,10 +207,9 @@ export function useReportPdf() {
 
   const closeViewer = useCallback(() => {
     setViewer((current) => {
-      // Ketiga blob milik satu laporan dilepas bersama: sesudah viewer
+      // Kedua blob milik satu laporan dilepas bersama: sesudah viewer
       // ditutup tidak ada lagi yang memakainya.
       if (current?.url) URL.revokeObjectURL(current.url);
-      if (current?.textPdfUrl) URL.revokeObjectURL(current.textPdfUrl);
       if (current?.textUrl) URL.revokeObjectURL(current.textUrl);
       return null;
     });
@@ -276,17 +280,17 @@ export function useReportPdf() {
             percent: number;
             status: 'processing' | 'done' | 'error';
             downloadUrl?: string;
-            textPdfUrl?: string;
             textUrl?: string;
             paperWidthMm?: number;
             paperHeightMm?: number;
+            linesPerPage?: number;
+            cpi?: number;
             error?: string;
           }) => {
             if (data.status === 'done') {
               updateToast(jobId, { percent: 100, step: data.step });
               disconnectJob(jobId);
               void fetchAndStoreFile(jobId, data.downloadUrl!, kind, {
-                textPdfUrl: data.textPdfUrl,
                 textUrl: data.textUrl,
                 paper:
                   data.paperWidthMm && data.paperHeightMm
@@ -294,7 +298,9 @@ export function useReportPdf() {
                         widthMm: data.paperWidthMm,
                         heightMm: data.paperHeightMm
                       }
-                    : undefined
+                    : undefined,
+                linesPerPage: data.linesPerPage,
+                cpi: data.cpi
               });
               return;
             }

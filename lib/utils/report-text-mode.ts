@@ -62,3 +62,159 @@ export function loadStimulsoft(): Promise<any> {
 
   return stimulsoftPromise;
 }
+
+/**
+ * Setelan cetak text-mode bawaan — 33 baris/form, 12 CPI (lihat TextModeOptions
+ * di CustomPrintText untuk arti tiap field).
+ *
+ * Ditaruh di modul tanpa dependensi ini supaya viewer dan hook-nya bisa
+ * memakai angkanya tanpa ikut menyeret dialog cetak + mrt-converter. Yang
+ * MENGIKAT saat mencetak tetap milik backend (report-pdf.service.ts); yang di
+ * sini cadangan untuk pratinjau kalau backend belum mengirim setelannya.
+ */
+export const TEXT_MODE_DEFAULTS = {
+  linesPerPage: 33,
+  tableBodyRows: [6, 3] as number[],
+  cpi: 12,
+  useZoomX: true,
+  preserveTableBlanks: true
+};
+
+/** Gaya yang sedang aktif di tengah baris. */
+interface CellStyle {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  /** Karakter di atas 0x7E: ditandai supaya kelihatan sebelum sampai printer. */
+  odd: boolean;
+}
+
+export interface PreviewSegment extends CellStyle {
+  text: string;
+}
+
+export interface PreviewLine {
+  segments: PreviewSegment[];
+  /** Lebar dalam KOLOM yang benar-benar tercetak (kode ESC tidak dihitung). */
+  width: number;
+}
+
+// ESC <huruf> yang dipasang mrt-converter (STYLE_CODES). G/H = double-strike,
+// dipakai sebagian printer sebagai tebal. ESC - n diurus terpisah.
+const ESC_STYLE: Record<string, [keyof CellStyle, boolean]> = {
+  E: ['bold', true],
+  F: ['bold', false],
+  G: ['bold', true],
+  H: ['bold', false],
+  '4': ['italic', true],
+  '5': ['italic', false]
+};
+
+// ESC <huruf> yang membawa SATU byte parameter. Parameternya bukan teks dan
+// tidak boleh ikut tergambar: ESC C + chr(33) (page length 33 baris, dari
+// preamble interleaveCpiPages) akan tampil sebagai "!" di awal halaman kalau
+// byte-nya tidak ikut dilompati.
+const ESC_PARAM = new Set([
+  'C',
+  'A',
+  'J',
+  '3',
+  ' ',
+  'N',
+  'Q',
+  'l',
+  'U',
+  'r',
+  'S',
+  'W',
+  'w',
+  'x',
+  'p'
+]);
+
+const sameStyle = (a: CellStyle, b: CellStyle) =>
+  a.bold === b.bold &&
+  a.italic === b.italic &&
+  a.underline === b.underline &&
+  a.odd === b.odd;
+
+/**
+ * Satu baris berisi kode ESC/P -> potongan bergaya + lebar kolom tercetak.
+ *
+ * Kode ESC dan karakter kontrol tidak memakan kolom; karakter di atas 0xFF
+ * jadi '?' persis seperti saat byte-nya dirakit untuk printer.
+ */
+export function parsePreviewLine(line: string): PreviewLine {
+  const style: CellStyle = {
+    bold: false,
+    italic: false,
+    underline: false,
+    odd: false
+  };
+  const segments: PreviewSegment[] = [];
+  let width = 0;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+
+    if (ch === '\x1b') {
+      const kode = line[i + 1];
+
+      if (kode === '-') {
+        // ESC - n : n = 1 garis bawah nyala, 0 mati.
+        style.underline = line[i + 2] === '\x01' || line[i + 2] === '1';
+        i += 2;
+        continue;
+      }
+
+      const ubah = ESC_STYLE[kode];
+      if (ubah) (style as any)[ubah[0]] = ubah[1];
+      i += ESC_PARAM.has(kode) ? 2 : 1;
+      continue;
+    }
+
+    const code = ch.charCodeAt(0);
+    if (code < 0x20 || code === 0x7f) continue;
+
+    const next: PreviewSegment = {
+      ...style,
+      odd: code > 0x7e,
+      text: code > 0xff ? '?' : ch
+    };
+    const last = segments[segments.length - 1];
+    if (last && sameStyle(last, next)) last.text += next.text;
+    else segments.push(next);
+
+    width++;
+  }
+
+  return { segments, width };
+}
+
+/**
+ * Ada isi yang benar-benar tercetak di baris ini? Spasi dan kode ESC tidak
+ * dihitung — baris berisi spasi saja memang kosong di kertas, dan ekor
+ * `ESC @` sesudah form feed terakhir bukan halaman.
+ */
+const adaIsi = (baris: string) =>
+  parsePreviewLine(baris).segments.some((s) => /\S/.test(s.text));
+
+/**
+ * Stream ESC/P -> baris per halaman form, untuk digambar di layar.
+ *
+ * Pemisah halamannya form feed, sama seperti yang dipakai printer. Halaman
+ * yang isinya cuma kode kontrol dibuang — ekor `ESC @` sesudah form feed
+ * terakhir bukan halaman. Baris kosong di UJUNG halaman ikut dibuang (form
+ * feed-nya yang membawa kertas ke form berikutnya), tapi baris kosong di awal
+ * dan tengah dipertahankan: itu yang menaruh isi di posisi form pra-cetak.
+ */
+export function pecahHalamanTeks(teks: string): string[][] {
+  return teks
+    .split('\f')
+    .map((isi) => {
+      const baris = isi.split('\n').map((b) => b.replace(/\r$/, ''));
+      while (baris.length > 0 && !adaIsi(baris[baris.length - 1])) baris.pop();
+      return baris;
+    })
+    .filter((baris) => baris.some(adaIsi));
+}

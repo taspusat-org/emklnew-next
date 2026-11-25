@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { TEXT_MODE_DEFAULTS } from '@/lib/utils/report-text-mode';
 
-/** Mode tampilan viewer: PDF grafis atau PDF layout text mode. */
+/** Mode tampilan viewer: PDF grafis atau grid karakter text mode. */
 export type ReportViewMode = 'grafis' | 'text';
 
 /** Ukuran halaman template .mrt, dari backend. */
@@ -14,14 +15,15 @@ export interface ReportPaperSize {
 export interface ReportTextModeSource {
   /** PDF grafis — dokumen utama laporan. */
   pdfUrl?: string | null;
-  /** PDF hasil render template TEXT: yang tampil saat tab Text Mode dipilih. */
-  textPdfUrl?: string | null;
-  /** .txt ESC/P yang dikirim ke Print Agent. */
+  /** .txt ESC/P: dikirim ke Print Agent DAN digambar di tab Text Mode. */
   textUrl?: string | null;
   /** Nama file saat PRINT_TEXT_MODE = 'download'. */
   filename?: string | null;
   /** Ukuran halaman template, diteruskan ke Print Agent saat mencetak. */
   paper?: ReportPaperSize | null;
+  /** Tinggi form & pitch yang dipakai backend saat merakit .txt-nya. */
+  linesPerPage?: number | null;
+  cpi?: number | null;
 }
 
 /**
@@ -34,21 +36,28 @@ export interface ReportTextModeViewer {
   /** Tab yang sedang aktif. Default 'text' kalau available. */
   mode: ReportViewMode;
   setMode: (mode: ReportViewMode) => void;
-  /** PDF yang harus tampil di viewer sekarang. */
-  activePdfUrl: string | null;
+  /** PDF grafis — satu-satunya PDF laporan ini. */
+  pdfUrl: string | null;
   textUrl: string | null;
   filename: string | null;
   paper: ReportPaperSize | null;
+  /** Tinggi form dalam baris, untuk menggambar kertas text mode. */
+  linesPerPage: number;
+  cpi: number;
 }
 
 /**
  * Sisi KONSUMEN text mode di viewer.
  *
- * Ketiga URL-nya datang dari job report di backend: satu job menghasilkan PDF
- * grafis, PDF layout text mode, dan .txt ESC/P (lihat ReportJobService di
- * emklnew-nest). Dua yang terakhir HANYA ada kalau modulnya punya template
- * `<nama>TEXT.mrt` di folder `reports` backend — kalau tidak ada, hook ini
- * mengembalikan `available: false` dan viewer tampil persis seperti modul lain.
+ * `textUrl` datang dari job report di backend: satu job menghasilkan PDF
+ * grafis dan .txt ESC/P (lihat ReportJobService di emklnew-nest). Yang kedua
+ * HANYA ada kalau modulnya punya template `<nama>TEXT.mrt` di folder `reports`
+ * backend — kalau tidak ada, hook ini mengembalikan `available: false` dan
+ * viewer tampil persis seperti modul lain.
+ *
+ * Text mode TIDAK punya PDF sendiri: yang tampil di tab Text adalah grid
+ * karakter yang digambar dari .txt yang sama dengan yang dicetak, jadi yang
+ * dilihat user memang yang keluar di kertas.
  *
  * Tidak menyentuh sessionStorage sama sekali: semuanya lewat props, jadi hook
  * ini sama saja dipakai di modal viewer maupun halaman report.
@@ -60,13 +69,8 @@ export function useReportTextMode(
   const [picked, setPicked] = useState<ReportViewMode | null>(null);
 
   const pdfUrl = source.pdfUrl ?? null;
-  const textPdfUrl = source.textPdfUrl ?? null;
   const textUrl = source.textUrl ?? null;
-
-  // Butuh DUA-duanya: .txt untuk dicetak dan PDF-nya untuk ditampilkan. Kalau
-  // salah satu hilang, tab tidak ditawarkan — lebih baik daripada tab yang
-  // menampilkan dokumen yang salah.
-  const available = Boolean(textUrl && textPdfUrl);
+  const available = Boolean(textUrl);
 
   // Permintaan user: kalau template TEXT-nya ada, text mode yang jadi default.
   // Tanpa text mode, mode-nya selalu grafis apa pun yang pernah dipilih.
@@ -76,9 +80,13 @@ export function useReportTextMode(
     available,
     mode,
     setMode: setPicked,
-    activePdfUrl: mode === 'text' ? textPdfUrl : pdfUrl,
+    pdfUrl,
     textUrl: available ? textUrl : null,
     filename: source.filename ?? null,
-    paper: available ? source.paper ?? null : null
+    paper: available ? source.paper ?? null : null,
+    // Cadangan kalau backend belum mengirim setelannya: angka yang sama
+    // dengan default backend, supaya kertasnya tidak salah tinggi.
+    linesPerPage: source.linesPerPage ?? TEXT_MODE_DEFAULTS.linesPerPage,
+    cpi: source.cpi ?? TEXT_MODE_DEFAULTS.cpi
   };
 }

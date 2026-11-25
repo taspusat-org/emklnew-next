@@ -50,7 +50,7 @@ const ReportMenuPage: React.FC = () => {
   // hook-nya mengembalikan available: false dan tab tidak muncul. Text mode
   // untuk hutang datang dari job backend lewat modal ReportPdfViewer.
   const textMode = useReportTextMode({ pdfUrl });
-  const activePdfUrl = textMode.activePdfUrl;
+  const activePdfUrl = textMode.pdfUrl;
 
   // ===== PLUGINS =====
   const zoomPluginInstance = zoomPlugin();

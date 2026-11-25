@@ -223,10 +223,17 @@ const ReportDesigner = () => {
 
         const options = new Stimulsoft.Designer.StiDesignerOptions();
         options.appearance.fullScreenMode = false;
-        // Bawaannya height "800px", dan itulah sumber area kosong di bawah
-        // designer. Host-nya flex dengan tinggi pasti, jadi 100% aman.
+        // Ukuran dipasang di DUA bentuk, sama seperti showSaveDialog di bawah.
+        // Yang dibaca saat merakit div pembungkus designer adalah bentuk yang
+        // sudah diratakan (`options.height`); lewat `appearance.height` saja
+        // nilainya diabaikan dan designer memakai bawaannya, 800px. Itulah
+        // sumber area kosong di bawah designer: begitu host-nya lebih tinggi
+        // dari 800px, sisanya kelihatan sebagai blok hitam, dan baru tertutup
+        // kalau browser di-zoom sampai viewport-nya lebih pendek dari 800px.
         options.appearance.height = '100%';
         options.appearance.width = '100%';
+        (options as any).height = '100%';
+        (options as any).width = '100%';
         // Ctrl+S / tombol Save tidak boleh menanyakan nama file: namanya sudah
         // ditentukan konvensi (<nama grafis>TEXT.mrt), lihat onSaveReport.
         options.appearance.showSaveDialog = false;
@@ -338,10 +345,20 @@ const ReportDesigner = () => {
         </span>
       </div>
 
+      {/* Jaring pengaman untuk tinggi designer: `#Designer` dirender dengan
+          tinggi inline (800px kalau opsinya tidak terbaca), dan panel di
+          dalamnya ikut 100% dari situ. Aturan ini mengikatnya ke tinggi host
+          berapa pun yang dipakai Stimulsoft, dan bg-white di host menutup sisa
+          ruang kalau strukturnya berubah lagi. */}
+      <style>{`
+        #designer-host > div,
+        #designer-host .stiDesignerMainPanel { height: 100% !important; }
+      `}</style>
+
       <div className="flex min-h-0 flex-1 flex-row">
         <div
           id="designer-host"
-          className="report h-full min-h-0 flex-1 overflow-hidden"
+          className="report h-full min-h-0 flex-1 overflow-hidden bg-white"
           style={{ textTransform: 'none', fontSize: 'unset' }}
         />
         <div className="flex w-[46%] min-w-[320px] flex-col border-l border-gray-300">

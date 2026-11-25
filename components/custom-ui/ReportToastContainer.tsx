@@ -105,10 +105,11 @@ function ReportToastItem({
       url: toast.blobUrl!,
       title: toast.label,
       onExport: toast.onExport,
-      textPdfUrl: toast.textPdfUrl,
       textUrl: toast.textUrl,
       filename: toast.filename,
       paper: toast.paper,
+      linesPerPage: toast.linesPerPage,
+      cpi: toast.cpi,
       jobId: toast.jobId
     });
     onDismiss(toast.jobId);

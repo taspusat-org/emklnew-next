@@ -74,7 +74,7 @@ const ReportMenuPage: React.FC = () => {
   // muncul dan activePdfUrl tetap PDF grafisnya. Wiring-nya tetap dipasang
   // supaya begitu templatenya dibuat, modul ini langsung ikut tanpa diubah.
   const textMode = useReportTextMode({ pdfUrl });
-  const activePdfUrl = textMode.activePdfUrl;
+  const activePdfUrl = textMode.pdfUrl;
 
   const layoutPluginInstance = HeaderPdfViewer(
     handleExport, // Pass callback export dinamis

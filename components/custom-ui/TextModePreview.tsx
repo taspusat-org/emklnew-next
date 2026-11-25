@@ -1,158 +1,32 @@
 'use client';
 
 /**
- * Pratinjau cetak text-mode (dot-matrix) di layar.
+ * Pratinjau cetak text-mode DI DESIGNER: kertas (TextModePaper) + alat ukur di
+ * sekelilingnya — jumlah halaman, tinggi form, pitch, lebar terpanjang,
+ * penggaris kolom, dan peringatan kalau ada halaman yang kelebihan baris.
  *
  * Yang digambar BUKAN PDF, melainkan baris yang sama persis dengan yang dirakit
  * untuk printer (lihat buildReportTextPages di CustomPrintText) — jadi yang
- * terlihat di sini itulah yang keluar di kertas. Dipakai saat mendesain
- * template *TEXT.mrt supaya pergeseran kolom langsung kelihatan.
- *
- * CATATAN PENTING soal gaya: globals.css memasang `text-transform: uppercase`
- * dan `font-size: 14px` ke SEMUA elemen (`@layer base { * { ... } }`). Dua-duanya
- * harus dimatikan di dalam kertas pratinjau — kalau tidak, teks huruf kecil
- * tampil sebagai huruf besar dan grid karakternya tidak lagi mewakili hasil
- * cetak. Itulah guna `.tmp-paper` di bawah, bukan sekadar rapi-rapi.
+ * terlihat di sini itulah yang keluar di kertas. Viewer laporan memakai kertas
+ * yang sama tanpa alat ukur apa pun (lihat ReportTextViewer).
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
 import { FaMinus, FaPlus, FaRulerCombined } from 'react-icons/fa';
 import { cn } from '@/lib/utils';
-
-/** Gaya yang sedang aktif di tengah baris. */
-interface CellStyle {
-  bold: boolean;
-  italic: boolean;
-  underline: boolean;
-  /** Karakter di atas 0x7E: ditandai supaya kelihatan sebelum sampai printer. */
-  odd: boolean;
-}
-
-export interface PreviewSegment extends CellStyle {
-  text: string;
-}
-
-export interface PreviewLine {
-  segments: PreviewSegment[];
-  /** Lebar dalam KOLOM yang benar-benar tercetak (kode ESC tidak dihitung). */
-  width: number;
-}
-
-// ESC <huruf> yang dipasang mrt-converter (STYLE_CODES). G/H = double-strike,
-// dipakai sebagian printer sebagai tebal. ESC - n diurus terpisah.
-const ESC_STYLE: Record<string, [keyof CellStyle, boolean]> = {
-  E: ['bold', true],
-  F: ['bold', false],
-  G: ['bold', true],
-  H: ['bold', false],
-  '4': ['italic', true],
-  '5': ['italic', false]
-};
-
-const sameStyle = (a: CellStyle, b: CellStyle) =>
-  a.bold === b.bold &&
-  a.italic === b.italic &&
-  a.underline === b.underline &&
-  a.odd === b.odd;
-
-/**
- * Satu baris berisi kode ESC/P -> potongan bergaya + lebar kolom tercetak.
- *
- * Kode ESC dan karakter kontrol tidak memakan kolom; karakter di atas 0xFF
- * jadi '?' persis seperti saat byte-nya dirakit untuk printer.
- */
-export function parsePreviewLine(line: string): PreviewLine {
-  const style: CellStyle = {
-    bold: false,
-    italic: false,
-    underline: false,
-    odd: false
-  };
-  const segments: PreviewSegment[] = [];
-  let width = 0;
-
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-
-    if (ch === '\x1b') {
-      if (line[i + 1] === '-') {
-        // ESC - n : n = 1 garis bawah nyala, 0 mati.
-        style.underline = line[i + 2] === '\x01' || line[i + 2] === '1';
-        i += 2;
-      } else {
-        const ubah = ESC_STYLE[line[i + 1]];
-        if (ubah) (style as any)[ubah[0]] = ubah[1];
-        i += 1;
-      }
-      continue;
-    }
-
-    const code = ch.charCodeAt(0);
-    if (code < 0x20 || code === 0x7f) continue;
-
-    const next: PreviewSegment = {
-      ...style,
-      odd: code > 0x7e,
-      text: code > 0xff ? '?' : ch
-    };
-    const last = segments[segments.length - 1];
-    if (last && sameStyle(last, next)) last.text += next.text;
-    else segments.push(next);
-
-    width++;
-  }
-
-  return { segments, width };
-}
-
-/** Penggaris kolom dua baris: puluhan di atas, satuan di bawah. */
-function columnRuler(columns: number): [string, string] {
-  let tens = '';
-  let ones = '';
-  for (let k = 1; k <= columns; k++) {
-    tens += k % 10 === 0 ? String((k / 10) % 10) : ' ';
-    ones += String(k % 10);
-  }
-  return [tens, ones];
-}
+import TextModePaper, {
+  lebarKolomMaks
+} from '@/components/custom-ui/TextModePaper';
 
 const ZOOM_MIN = 0.3;
 const ZOOM_MAX = 3;
 const ZOOM_STEP = 1.15;
-const BASE_FONT_PX = 12.5;
-// Rapat, supaya kotaknya terbaca sebagai grid karakter seperti di kertas —
-// bukan sebagai daftar baris yang renggang.
-const LINE_HEIGHT = 1.2;
-const GUTTER_CH = 3.5;
-
-/**
- * Gaya kertas. Ditulis sebagai CSS biasa, bukan util Tailwind, karena yang
- * dilawan di sini aturan `*` di globals.css — selektor `.tmp-paper *` perlu
- * kekhususan yang setara.
- */
-const PAPER_CSS = `
-.tmp-paper, .tmp-paper * {
-  text-transform: none;
-  font-size: inherit;
-  letter-spacing: 0;
-}
-.tmp-row { display: flex; white-space: pre; }
-.tmp-no {
-  flex: none;
-  width: ${GUTTER_CH}ch;
-  padding-right: 0.75ch;
-  text-align: right;
-  color: #b8bfc9;
-  user-select: none;
-  border-right: 1px solid #eef1f5;
-}
-.tmp-isi { padding-left: 0.75ch; color: #111827; }
-.tmp-ruler .tmp-isi { color: #9aa3b0; }
-.tmp-sisa { background: #fafbfc; }
-.tmp-luber { background: #fef2f2; }
-.tmp-luber .tmp-isi { color: #b91c1c; }
-.tmp-odd { background: #fde68a; border-radius: 1px; }
-`;
 
 export interface TextModePreviewProps {
   /** Baris per halaman, dari buildReportTextPages. */
@@ -180,20 +54,21 @@ const TextModePreview: React.FC<TextModePreviewProps> = ({
   const [fitZoom, setFitZoom] = useState(1);
   const [showRuler, setShowRuler] = useState(true);
 
-  const parsed = pages.map((lines) => lines.map(parsePreviewLine));
-  const maxWidth = parsed.reduce(
-    (max, page) => page.reduce((m, l) => Math.max(m, l.width), max),
-    1
-  );
-  const columns = Math.max(Math.ceil(maxWidth / 10) * 10, 10);
-  const [tens, ones] = columnRuler(columns);
-  const rejected = parsed.filter((p) => p.length > linesPerPage).length;
+  const scale = zoom ?? fitZoom;
+  // Lebar kertas ikut skala (zoom-nya font-size), jadi lebar aslinya harus
+  // dibagi skala yang sedang terpasang — kalau tidak, menghitung ulang "lebar
+  // layar" akan mengecilkan kertas terus-menerus.
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+
+  const lebarKolom = useMemo(() => lebarKolomMaks(pages), [pages]);
+  const rejected = pages.filter((p) => p.length > linesPerPage).length;
 
   const recalcFit = useCallback(() => {
     const area = scrollRef.current;
     const paper = paperRef.current;
     if (!area || !paper || area.clientWidth === 0) return;
-    const natural = paper.scrollWidth;
+    const natural = paper.scrollWidth / (scaleRef.current || 1);
     if (natural <= 0) return;
     const fit = (area.clientWidth - 24) / natural;
     setFitZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, fit)));
@@ -206,49 +81,13 @@ const TextModePreview: React.FC<TextModePreviewProps> = ({
     const ro = new ResizeObserver(recalcFit);
     ro.observe(area);
     return () => ro.disconnect();
-  }, [recalcFit, columns, pages]);
-
-  const scale = zoom ?? fitZoom;
-
-  const renderRow = (
-    line: PreviewLine | undefined,
-    index: number,
-    overflow: boolean
-  ) => (
-    <div
-      key={index}
-      className={cn(
-        'tmp-row',
-        overflow && 'tmp-luber',
-        !overflow && !line && 'tmp-sisa'
-      )}
-    >
-      <span className="tmp-no">{index + 1}</span>
-      <span className="tmp-isi">
-        {line?.segments.map((s, i) => (
-          <span
-            key={i}
-            className={cn(
-              s.bold && 'font-bold',
-              s.italic && 'italic',
-              s.underline && 'underline',
-              s.odd && 'tmp-odd'
-            )}
-          >
-            {s.text}
-          </span>
-        ))}
-      </span>
-    </div>
-  );
+  }, [recalcFit, pages]);
 
   const tombol =
     'flex h-6 items-center justify-center rounded border border-gray-300 bg-white px-1.5 text-gray-600 hover:bg-gray-50';
 
   return (
     <div className={cn('flex h-full min-h-0 flex-col bg-white', className)}>
-      <style>{PAPER_CSS}</style>
-
       {/* Satu baris info + kendali. Angka yang dipakai saat mendesain ada di
           sini: tinggi form, pitch, dan lebar terpanjang dalam kolom & inci. */}
       <div className="flex flex-row items-center gap-3 border-b border-gray-200 px-3 py-1.5 text-xs text-gray-600">
@@ -262,9 +101,12 @@ const TextModePreview: React.FC<TextModePreviewProps> = ({
           <span className="mx-1.5 text-gray-300">|</span>
           {cpi} CPI
           <span className="mx-1.5 text-gray-300">|</span>
-          terpanjang <strong className="font-semibold">{maxWidth}</strong> kolom
+          terpanjang <strong className="font-semibold">
+            {lebarKolom}
+          </strong>{' '}
+          kolom
           {' ('}
-          {(maxWidth / cpi).toFixed(1).replace('.', ',')} inci{')'}
+          {(lebarKolom / cpi).toFixed(1).replace('.', ',')} inci{')'}
         </span>
 
         <span className="ml-auto flex flex-row items-center gap-1">
@@ -328,63 +170,17 @@ const TextModePreview: React.FC<TextModePreviewProps> = ({
       >
         {pages.length === 0 ? (
           <div className="tmp-paper px-1 py-2 text-xs text-gray-500">
-            {notice
-              ? null
-              : 'Belum ada pratinjau. Tekan "Segarkan pratinjau" setelah mengubah template.'}
+            {notice ? null : 'Belum ada pratinjau.'}
           </div>
         ) : (
-          <div
-            ref={paperRef}
-            className="tmp-paper font-mono"
-            style={{
-              fontSize: BASE_FONT_PX,
-              lineHeight: LINE_HEIGHT,
-              transform: `scale(${scale})`,
-              transformOrigin: 'top left',
-              width: 'max-content'
-            }}
-          >
-            {parsed.map((page, p) => {
-              const over = page.length - linesPerPage;
-              return (
-                <div key={p} className="mb-4">
-                  <div className="mb-1 flex flex-row items-center gap-2 text-[11px] text-slate-500">
-                    <span>
-                      Halaman {p + 1}/{parsed.length}
-                    </span>
-                    <span
-                      className={cn(
-                        'tabular-nums',
-                        over > 0
-                          ? 'font-semibold text-red-600'
-                          : 'text-slate-400'
-                      )}
-                    >
-                      {page.length}/{linesPerPage} baris
-                      {over > 0 ? ` (+${over})` : ''}
-                    </span>
-                  </div>
-
-                  <div className="border border-slate-300 bg-white shadow-sm">
-                    {showRuler ? (
-                      <div className="sticky top-0 z-10 border-b border-slate-200 bg-white">
-                        <div className="tmp-row tmp-ruler">
-                          <span className="tmp-no" />
-                          <span className="tmp-isi">{tens}</span>
-                        </div>
-                        <div className="tmp-row tmp-ruler">
-                          <span className="tmp-no" />
-                          <span className="tmp-isi">{ones}</span>
-                        </div>
-                      </div>
-                    ) : null}
-                    {Array.from({
-                      length: Math.max(linesPerPage, page.length)
-                    }).map((_, i) => renderRow(page[i], i, i >= linesPerPage))}
-                  </div>
-                </div>
-              );
-            })}
+          <div ref={paperRef} className="w-max">
+            <TextModePaper
+              pages={pages}
+              linesPerPage={linesPerPage}
+              scale={scale}
+              penanda
+              penggaris={showRuler}
+            />
           </div>
         )}
       </div>
