@@ -69,10 +69,7 @@ export const HeaderPdfViewer = (
   /**
    * Cetak text-mode. Tujuannya ditentukan PRINT_TEXT_MODE di printAgent.ts:
    *   'agent'    -> buka dialog pilih printer lalu kirim RAW ke Print Agent.
-   *   'download' -> langsung unduh .txt HASIL CONVERTER untuk dicek isinya.
-   *   'original' -> unduh .txt murni Stimulsoft (tanpa converter), nama filenya
-   *                 diberi akhiran "_original" supaya bisa disandingkan dengan
-   *                 hasil mode 'download' tanpa saling menimpa.
+   *   'download' -> unduh .txt-nya saja, untuk memeriksa isi tanpa printer.
    */
   const handlePrintText = async () => {
     if (!textMode?.textUrl) {
@@ -80,25 +77,13 @@ export const HeaderPdfViewer = (
       return;
     }
 
-    if (PRINT_TEXT_MODE === 'download' || PRINT_TEXT_MODE === 'original') {
-      const isOriginal = PRINT_TEXT_MODE === 'original';
-      const url = isOriginal ? textMode.originalUrl : textMode.textUrl;
-      if (!url) {
-        alert('File teks original belum tersedia');
-        return;
-      }
-
-      const baseName =
-        textMode.payload?.filename ?? `laporan_${Date.now()}.txt`;
-
+    if (PRINT_TEXT_MODE === 'download') {
       try {
-        const res = await fetch(url);
+        const res = await fetch(textMode.textUrl);
         const blob = await res.blob();
         downloadTextBlob(
           blob,
-          isOriginal
-            ? `${baseName.replace(/\.txt$/i, '')}_original.txt`
-            : baseName
+          textMode.filename ?? `laporan_${Date.now()}.txt`
         );
       } catch (error) {
         console.error('Error downloading report text:', error);
@@ -815,7 +800,7 @@ export const HeaderPdfViewer = (
                   isOpen={isPrintTextOpen}
                   onClose={() => setIsPrintTextOpen(false)}
                   textUrl={textMode.textUrl}
-                  originalUrl={textMode.originalUrl}
+                  paper={textMode.paper}
                 />
               ) : null}
             </div>

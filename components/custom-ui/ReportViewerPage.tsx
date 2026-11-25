@@ -101,7 +101,7 @@ const ReportViewerPage: React.FC<ReportViewerPageProps> = ({
     }
   }, []);
 
-  const textMode = useReportTextMode(pdfUrl);
+  const textMode = useReportTextMode({ pdfUrl });
   const activePdfUrl = textMode.activePdfUrl;
 
   const handleExport = async () => {

@@ -7,6 +7,13 @@
  * lain di mrt-converter.js adalah tahap internal convertReportText.
  */
 
+/**
+ * Versi isi converter. Backend mengirim versinya bersama template, dan
+ * designer memperingatkan kalau salinan browser ini berbeda — tanpa itu
+ * pratinjau bisa diam-diam menggambar hasil yang bukan hasil cetak.
+ */
+export const MRT_CONVERTER_VERSION: number;
+
 export interface ConvertReportTextOptions {
   /** Page length ESC C. 0 / kosong = tanpa preamble ESC/P. */
   linesPerPage?: number;

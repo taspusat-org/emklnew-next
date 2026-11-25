@@ -96,9 +96,11 @@ import {
   getHutangHeaderByIdFn,
   getHutangHeaderFn
 } from '@/lib/apis/hutang.api';
-import { generateHutangExportFn } from '@/lib/apis/report.api';
-import { numberToTerbilang } from '@/lib/utils/terbilang';
-import { renderReportWithTextMode } from '@/lib/utils/report-text-mode';
+import {
+  generateHutangExportFn,
+  generateHutangReportFn
+} from '@/lib/apis/report.api';
+import { useReportDesigner } from '@/hooks/useReportDesigner';
 import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
 import JsxParser from 'react-jsx-parser';
 import {
@@ -140,9 +142,16 @@ const GridHutangHeader = () => {
   const [isFirstLoad, setIsFirstLoad] = useState(true);
   const dispatch = useDispatch();
   const searchParams = useSearchParams();
-  // Cetak bukti dirender client-side (lihat handleReport), jadi yang dipakai
-  // dari context ini cuma generateExport untuk Excel.
-  const { generateExport } = useReportPdfContext();
+  const { generateReport, generateExport } = useReportPdfContext();
+
+  // Hanya untuk tombol Designer (mode dev).
+  const { aksiDesigner } = useReportDesigner({
+    label: 'Hutang',
+    graphicMrt: 'LaporanHutang.mrt',
+    judul: 'Bukti Hutang',
+    fetchHeader: getHutangHeaderByIdFn,
+    fetchDetail: (nobukti) => getHutangDetailFn({ filters: { nobukti } })
+  });
   const { data: session, status } = useSession();
 
   const [totalPages, setTotalPages] = useState(1);
@@ -2101,14 +2110,11 @@ const GridHutangHeader = () => {
     setPopOver(true);
   };
 
-  // Cetak bukti dirender di BROWSER lewat renderReportWithTextMode, bukan
-  // lewat job backend, karena laporan ini punya DUA keluaran dari satu aksi:
-  //   LaporanHutangGRAFIS.mrt -> PDF yang tampil di viewer /reports/hutang
-  //   LaporanHutangTEXT.mrt   -> layout dot-matrix, diekspor jadi .txt ESC/P
-  //                              untuk printer jarum + PDF-nya untuk pratinjau
-  // Export Text Stimulsoft cuma ada di sisi browser, jadi text mode memang
-  // harus dirender di sini. Nama template TEXT-nya tidak disebut: pipeline
-  // menurunkannya dari nama GRAFIS (lihat textMrtNameFor).
+  // Cetak bukti dijalankan di BACKEND (background job + socket), sama seperti
+  // modul report lain. Text mode ikut di job yang sama tanpa disebut di sini:
+  // backend menurunkan LaporanHutangTEXT.mrt dari nama template grafisnya, dan
+  // kalau file itu ada di folder `reports` backend, viewer otomatis
+  // menampilkan tab Text Mode.
   const handleReport = async () => {
     if (checkedRows.size === 0) {
       alert({
@@ -2116,7 +2122,7 @@ const GridHutangHeader = () => {
         variant: 'danger',
         submitText: 'OK'
       });
-      return; // Stop execution if no rows are selected
+      return;
     }
     if (checkedRows.size > 1) {
       alert({
@@ -2124,79 +2130,22 @@ const GridHutangHeader = () => {
         variant: 'danger',
         submitText: 'OK'
       });
-      return; // Stop execution if no rows are selected
+      return;
     }
-    const rowId = String(Array.from(checkedRows)[0]);
+    const rowId = Array.from(checkedRows)[0];
 
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const tglcetak =
-      `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()} ` +
-      `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(
-        now.getSeconds()
-      )}`;
-    const { page, limit, ...filtersWithoutLimit } = filters;
-
-    dispatch(setProcessing());
-    try {
-      const header = await getHutangHeaderByIdFn(rowId);
-      if (!header.data || header.data.length === 0) {
-        alert({
-          title: 'DATA TIDAK TERSEDIA!',
-          variant: 'danger',
-          submitText: 'OK'
-        });
-        return;
-      }
-
-      const nobukti = rows.find((r) => String(r.id) === rowId)?.nobukti;
-      const detail = await getHutangDetailFn({ filters: { nobukti } });
-      const rincian = detail.data ?? [];
-      // Dijumlahkan dalam satuan sen lalu dibagi 100, sama seperti
-      // loadReportData di backend: menjumlah float rupiah langsung
-      // meninggalkan sisa pembulatan yang membuat terbilang meleset 1 rupiah.
-      const totalNominal =
-        rincian.reduce(
-          (sum: number, item: any) =>
-            sum + Math.round((Number(item.nominal) || 0) * 100),
-          0
-        ) / 100;
-      const terbilang = numberToTerbilang(totalNominal);
-
-      sessionStorage.setItem(
-        'filtersWithoutLimit',
-        JSON.stringify(filtersWithoutLimit)
-      );
-      sessionStorage.setItem('dataId', rowId);
-
-      await renderReportWithTextMode({
-        graphicMrt: 'LaporanHutangGRAFIS.mrt',
-        viewerPath: '/reports/hutang',
-        filename: `laporan_hutang_${nobukti ?? rowId}.txt`,
-        dataSets: [
-          {
-            data: header.data.map((row: any) => ({
-              ...row,
-              judullaporan: 'Laporan Hutang',
-              usercetak: session?.user?.username,
-              tglcetak,
-              terbilang,
-              judul: 'Bukti Hutang'
-            })),
-            detail: rincian
-          }
-        ]
-      });
-    } catch (error) {
-      console.error('Error generating report hutang:', error);
-      alert({
-        title: 'TERJADI KESALAHAN SAAT MEMBUAT LAPORAN!',
-        variant: 'danger',
-        submitText: 'OK'
-      });
-    } finally {
-      dispatch(setProcessed());
-    }
+    await generateReport({
+      label: 'Hutang',
+      payload: {
+        mrtName: 'LaporanHutang.mrt',
+        id: String(rowId),
+        judullaporan: 'Laporan Hutang'
+      },
+      apiFn: generateHutangReportFn,
+      // Tombol Export di toolbar viewer — memakai filter grid yang sedang
+      // aktif, sama seperti tombol Export di toolbar bawah.
+      onExport: () => handleExportExcel()
+    });
   };
 
   const handleExportExcel = async () => {

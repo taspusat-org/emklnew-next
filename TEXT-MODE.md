@@ -1,0 +1,131 @@
+# TEXT MODE (cetak dot-matrix) — panduan lintas repo
+
+Baca file ini **sebelum menyentuh apa pun yang berhubungan dengan text mode**,
+pratinjau cetak, template `*TEXT.mrt`, Print Agent, atau `mrt-converter`.
+Fitur ini melintasi dua repo:
+
+| Repo | Perannya |
+| --- | --- |
+| `emklnew-nest` (backend) | Menyimpan SEMUA template `.mrt` dan merakit byte ESC/P-nya. Lihat `TEXT-MODE.md` di repo itu. |
+| `emklnew-next` (frontend) | Menampilkan tab Grafis/Text di viewer, mengirim ke Print Agent, dan menyediakan designer + pratinjau. |
+
+## Apa itu text mode
+
+Mencetak ke printer **dot-matrix** dengan mengirim karakter + kode ESC/P
+langsung, bukan raster grafis. Hasilnya cepat dan presisi di form pra-cetak
+(continuous form 8,5 x 5,5 inci), yang tidak bisa dicapai dengan mencetak PDF.
+
+Browser tidak bisa mengirim RAW ke printer, jadi perantaranya **Print Agent** —
+`rawprint.exe --serve` di `127.0.0.1:17777` pada PC operator (program Go
+`text-mode-go`, di luar kedua repo ini).
+
+## Aturan yang tidak bisa dinegosiasikan
+
+1. **Template `.mrt` hanya ada di backend** (`emklnew-nest/reports/`). Frontend
+   tidak lagi menyimpan `.mrt` untuk modul yang memakai job report.
+2. **Nama template TEXT lewat konvensi, tidak pernah didaftarkan.**
+   `LaporanKasGantung.mrt` → `LaporanKasGantungTEXT.mrt`. Implementasinya ada
+   dua dan harus menghasilkan nama yang sama: `textMrtNameFor` di
+   `lib/utils/report-text-mode.ts` (frontend) dan di
+   `src/common/report/report-job.service.ts` (backend).
+3. **Modul tidak menyebut text mode sama sekali.** Grid memanggil
+   `generateReport` seperti biasa; begitu file `<nama>TEXT.mrt` ada di backend,
+   tab Text Mode muncul sendiri. Ini inti "tinggal pakai"-nya — jangan
+   kembalikan ke pendaftaran manual per modul.
+4. **Satu karakter = satu byte.** Byte cetak tidak boleh di-encode UTF-8:
+   satu karakter di atas 0x7F menggeser seluruh kolom sesudahnya dan membuat
+   cetakan meleset dari form. Karakter di atas 0xFF diganti `?`.
+5. **`mrt-converter.js` punya DUA salinan yang harus byte-identik**
+   (`emklnew-next/lib/utils/mrt-converter.js` dan
+   `emklnew-nest/src/common/report/mrt-converter.js`). Kalau salah satu diubah,
+   salin ulang seluruh file dan naikkan `MRT_CONVERTER_VERSION` di keduanya.
+   Verifikasi: `diff` kedua file harus kosong.
+
+## Alur lengkap
+
+```
+Grid: generateReport({ mrtName: 'LaporanKasGantung.mrt', id, judullaporan })
+        -> POST /kasgantungheader/report            -> { jobId }
+
+Backend ReportJobService:
+  1. loadReportData(id)                              -> { data, detail }
+  2. render LaporanKasGantung.mrt                    -> PDF grafis
+  3. kalau LaporanKasGantungTEXT.mrt ADA:
+       render sekali                                 -> PDF pratinjau text
+       export Text + mrt-converter + ESC/P           -> .txt
+  4. socket /report event report:progress status done:
+       { downloadUrl, textPdfUrl?, textUrl?, paperWidthMm?, paperHeightMm? }
+
+Frontend useReportPdf: unduh ketiganya -> ReportPdfViewer
+  tab Grafis | Text Mode (hanya kalau textUrl + textPdfUrl ada, default Text)
+  tombol Print ikut tab aktif: grafis -> dialog PDF, text -> Print Agent
+```
+
+## Penanda di dalam template `.mrt`
+
+Export Text Stimulsoft menghasilkan teks polos — atribut font tidak ikut. Jadi
+niat desain dititipkan sebagai teks biasa di isi komponen Text:
+
+| Penanda | Arti |
+| --- | --- |
+| `@B` `@I` `@U` | tebal / miring / garis bawah, mis. `@B{data.nobukti}` |
+| `@K` | baris cadangan: `{data.terbilang}\n@K` = komponen SELALU 2 baris |
+| `@T` | titik sisip tambalan halaman (lihat komentar di `mrt-converter.js`) |
+
+Converter membuang penandanya lalu MENGEMBALIKAN lebar yang tadi dipakainya ke
+jarak antar-field, supaya teks mendarat di kolom yang sama persis seperti kalau
+penanda tidak pernah ditulis. Jangan ganti ini dengan sekadar menghapus
+penanda — kolomnya akan bergeser.
+
+## Designer template (khusus mode dev)
+
+`/reports/designer?mrt=<Nama>TEXT.mrt&base=<Nama>.mrt`
+
+- Dibuka dari tombol **Designer** di toolbar grid. Tombolnya disediakan
+  `useReportDesigner` dan **kosong di production** (`process.env.NODE_ENV`),
+  jadi hilang dari bundle, bukan disembunyikan CSS.
+- Template diambil & disimpan lewat backend: `GET/POST /report/template/:name`.
+  Menyimpan **ditolak backend di production**.
+- **Ctrl+S selalu menyimpan ke nama TEXT**, apa pun file yang sedang dibuka.
+  Jadi membuka template grafis lalu Ctrl+S membuat versi TEXT-nya tanpa pernah
+  menimpa yang grafis — dan tidak ada `.mrt` yang perlu di-rename.
+- Pratinjau **mengikuti designer sendiri**, tanpa tombol segarkan: flag
+  `StiReport.isModified` dipantau tiap 400 ms, render dijadwalkan 600 ms
+  setelah perubahan terakhir.
+- Pratinjau dirender di BROWSER (karena itu converter perlu dua salinan) tapi
+  memakai `textModeDefaults` yang dikirim backend, supaya angkanya sama dengan
+  yang dipakai mencetak.
+
+## Setelan cetak
+
+`TEXT_MODE_DEFAULTS` — 33 baris/form, 12 CPI, `tableBodyRows: [6, 3]`.
+Yang **mengikat saat mencetak** adalah milik backend
+(`src/common/report/report-pdf.service.ts`); yang di frontend
+(`components/custom-ui/CustomPrintText.tsx`) hanya cadangan untuk pratinjau.
+Kalau satu modul butuh beda, kirim lewat `textModeOptions` pada
+`ReportJobService.start()` — jangan hardcode di modul.
+
+## File yang terlibat (frontend)
+
+| File | Isi |
+| --- | --- |
+| `lib/utils/mrt-converter.js` (+`.d.ts`) | Mesin konversi. Salinan dari backend. |
+| `lib/apis/printAgent.ts` | Client Print Agent + toggle `PRINT_TEXT_MODE`. |
+| `components/custom-ui/CustomPrintText.tsx` | Dialog pilih printer + `buildReportTextPages` (pratinjau). |
+| `components/custom-ui/TextModePreview.tsx` | Gambar grid karakter: kotak per form, penggaris kolom, baris merah = cetak ditolak. |
+| `hooks/useReportTextMode.ts` | Keadaan tab Grafis/Text di viewer. |
+| `hooks/useReportDesigner.ts` | Tombol Designer (dev-only) + data contohnya. |
+| `app/reports/designer/page.tsx` | Designer + pratinjau berdampingan. |
+
+## Jebakan yang sudah pernah menggigit
+
+- `globals.css` memasang `text-transform: uppercase` dan `font-size: 14px` ke
+  **semua** elemen. Di dalam pratinjau keduanya WAJIB dimatikan (lihat
+  `.tmp-paper`), kalau tidak yang tampil bukan yang tercetak.
+- `npm run lint` di frontend **rusak** (`Cannot redefine plugin
+  "@typescript-eslint"`), dan `npx tsc --noEmit` polos tidak memeriksa apa pun.
+  Pakai `tsconfig.cek.json` sementara: `extends` tsconfig + `"types": []` +
+  `"incremental": false`. Hasilnya ratusan error pre-existing — filter ke file
+  yang disentuh saja.
+- `/reports/*` dan `/dashboard/*` ada di balik login, jadi tampilannya tidak
+  bisa diverifikasi tanpa akun.

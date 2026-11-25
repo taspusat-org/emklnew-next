@@ -73,7 +73,7 @@ const ReportMenuPage: React.FC = () => {
   // mengembalikan available: false — tombol TEXT MODE / GRAPHIC MODE tidak
   // muncul dan activePdfUrl tetap PDF grafisnya. Wiring-nya tetap dipasang
   // supaya begitu templatenya dibuat, modul ini langsung ikut tanpa diubah.
-  const textMode = useReportTextMode(pdfUrl);
+  const textMode = useReportTextMode({ pdfUrl });
   const activePdfUrl = textMode.activePdfUrl;
 
   const layoutPluginInstance = HeaderPdfViewer(

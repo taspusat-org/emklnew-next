@@ -46,12 +46,10 @@ const ReportMenuPage: React.FC = () => {
   // menghasilkan NaN dan URL export jadi /export/NaN.
   const [savedId, setSavedId] = useState<string | null>(null);
 
-  // ===== TEXT MODE =====
-  // Tombol TEXT MODE / GRAPHIC MODE di toolbar. Hook ini yang membaca hasil
-  // renderReportWithTextMode dari sessionStorage, memutuskan tombolnya muncul
-  // atau tidak (template *TEXT.mrt ada atau tidak), dan memilih PDF mana yang
-  // tampil. Tiga baris ini satu-satunya yang perlu ditambah per modul.
-  const textMode = useReportTextMode(pdfUrl);
+  // Halaman ini jalur client-side lama dan tidak punya berkas text mode, jadi
+  // hook-nya mengembalikan available: false dan tab tidak muncul. Text mode
+  // untuk hutang datang dari job backend lewat modal ReportPdfViewer.
+  const textMode = useReportTextMode({ pdfUrl });
   const activePdfUrl = textMode.activePdfUrl;
 
   // ===== PLUGINS =====

@@ -30,26 +30,17 @@
  * bingung. Error yang MASIH bisa ditindaklanjuti — mis. nama printer ditolak
  * agent — tetap ditampilkan di dalam dialog.
  *
- * Ukuran kertas SENGAJA tidak ditanyakan di sini. Page length sudah ditulis di
- * dalam .txt-nya sendiri oleh buildReportTextUrl (ESC @ / ESC 2 / ESC C
- * sebanyak TEXT_MODE_DEFAULTS.linesPerPage baris), begitu pula pitch tiap
- * halaman (escape code 10/12/15 CPI). Kalau height/width ikut dikirim ke agent,
- * agent menempelkan ESC C + ESC Q lagi di depan dan justru menimpa setelan yang
- * sudah benar.
+ * Ukuran kertas tidak ditanyakan di sini: backend mengirimkannya bersama
+ * berkas text mode (ukuran halaman template .mrt), dan dialog meneruskannya ke
+ * agent. Page length & pitch sendiri sudah jadi kode ESC/P di dalam .txt-nya.
  *
  * ---------------------------------------------------------------------------
- * File ini juga rumah SELURUH konfigurasi text-mode (TEXT_MODE_DEFAULTS) dan
- * pipeline pembuat .txt-nya (buildReportTextUrls). Grid/modul tidak menyimpan
- * konstanta apa pun sendiri — cukup panggil buildReportTextUrls() dan kirim
- * parameter kalau memang beda dari default. Padanannya CustomPrint untuk
- * cetakan grafis.
+ * BYTE CETAKNYA DIRAKIT DI BACKEND. Yang tersisa di file ini: dialog pilih
+ * printer, dan buildReportTextPages untuk PRATINJAU di designer — satu-satunya
+ * bagian yang memang harus jalan di browser. TEXT_MODE_DEFAULTS di sini cuma
+ * cadangan kalau backend belum mengirim setelannya; yang mengikat saat
+ * mencetak adalah TEXT_MODE_DEFAULTS milik backend.
  * ---------------------------------------------------------------------------
- *
- * MASA DEVELOP — dialog ini bisa menampilkan pemilih varian isi .txt:
- * "Text Mode" (hasil converter, perilaku produksi) vs "Original" (keluaran
- * export Text Stimulsoft apa adanya). Pemilihnya DISEMBUNYIKAN selama
- * PRINT_TEXT_DIALOG_MODES_ENABLED di printAgent.ts masih false — default
- * produksi tetap satu mode saja, yaitu text mode.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -62,15 +53,9 @@ import {
   fetchPrinters,
   fetchPrinterKinds,
   sendRawPrint,
-  PRINT_TEXT_MODE,
   PRINT_TEXT_MARKERS_ENABLED,
-  PRINT_TEXT_DIALOG_MODES_ENABLED,
-  PRINT_TEXT_ORIGINAL_NEEDED,
-  PRINT_TEXT_ORIGINAL_SETTINGS,
-  PRINT_TEXT_ORIGINAL_KILL_SPACE_LINES,
   SHOW_ALL_PRINTERS,
-  type PrinterKind,
-  type PrintTextVariant
+  type PrinterKind
 } from '@/lib/apis/printAgent';
 import {
   convertReportText,
@@ -175,268 +160,10 @@ const decodeExportedText = (txtData: any): string => {
   return '';
 };
 
-/** Blob URL .txt per varian isi. */
-export interface ReportTextUrls {
-  /** Hasil converter — varian yang dipakai produksi ("text mode"). */
-  text: string;
-  /**
-   * Keluaran export Text Stimulsoft apa adanya, TANPA converter. null kalau
-   * varian ini memang tidak diminta (PRINT_TEXT_ORIGINAL_NEEDED = false).
-   */
-  original: string | null;
-}
-
-/**
- * String -> Blob BYTE-PER-BYTE. Sengaja BUKAN lewat `new Blob([string])`.
- *
- * `new Blob([str])` SELALU meng-encode string-nya sebagai UTF-8 — parameter
- * `type` cuma label MIME, tidak mengubah encoding. Untuk .txt biasa itu tidak
- * masalah, tapi isi ini dikirim RAW ke printer jarum: yang keluar dari printer
- * adalah byte-nya, apa adanya.
- *
- * Akibatnya, tiap karakter di atas U+007F berubah jadi DUA byte atau lebih.
- * Satu karakter aksen atau satu garis kotak sisa dari export Stimulsoft
- * (U+2500-an — tiga byte di UTF-8) sudah cukup untuk MENGGESER seluruh kolom
- * sesudahnya. Di kertas pra-cetak, kolom yang meleset = laporan tidak terbaca.
- *
- * Di sini tiap karakter jadi TEPAT SATU byte, jadi jarak antar-kolom yang sudah
- * dihitung converter sampai ke printer utuh. Karakter di atas 0xFF — yang
- * memang tidak punya padanan byte tunggal — diganti '?' , bukan dibuang dan
- * bukan di-encode: satu karakter tetap satu byte, kolom tetap lurus, dan
- * sisanya kelihatan di kertas sehingga ketahuan kalau converter meloloskan
- * sesuatu yang seharusnya sudah dibersihkan.
- *
- * Kode ESC/P sendiri aman di jalur mana pun (semuanya < 0x80), termasuk
- * argumen `ESC C n` yang dijaga <= 127 di mrt-converter.
- */
-const asTextBlobUrl = (content: string): string => {
-  const bytes = new Uint8Array(content.length);
-  for (let i = 0; i < content.length; i++) {
-    const code = content.charCodeAt(i);
-    bytes[i] = code > 0xff ? 0x3f : code; // 0x3f = '?'
-  }
-  return URL.createObjectURL(new Blob([bytes], { type: 'text/plain' }));
-};
-
 /** Ukuran kertas laporan dalam mm (ukuran halaman MRT). */
 export interface TextPaperSize {
   widthMm: number;
   heightMm: number;
-}
-
-/**
- * Ukuran halaman MRT dari report Stimulsoft, dalam mm.
- *
- * Dipakai Print Agent saat printer tujuan laser/inkjet: printer jenis itu tidak
- * mengerti ESC/P, jadi agent menggambar ulang teksnya di atas kertas seukuran
- * ini. Printer dot-matrix tidak memakainya (tetap RAW).
- *
- * pageWidth/pageHeight tersimpan dalam satuan report (default Centimeters);
- * unit.convertToHInches() milik Stimulsoft sendiri mengubahnya ke 1/100 inch.
- */
-export function getReportPaperSize(report: any): TextPaperSize | null {
-  try {
-    const page =
-      report?.pages?.getByIndex?.(0) ?? report?.pages?.list?.[0] ?? null;
-    const unit = page?.unit;
-    if (!page || !unit?.convertToHInches) return null;
-    // 1/100 inch -> mm, dibulatkan 0,1 mm.
-    const toMm = (v: number) =>
-      Math.round(unit.convertToHInches(v) * 2.54) / 10;
-    const widthMm = toMm(page.pageWidth);
-    const heightMm = toMm(page.pageHeight);
-    return widthMm > 0 && heightMm > 0 ? { widthMm, heightMm } : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Ukuran kertas disimpan BERSAMA URL teksnya, supaya dialog cetak bisa
- * mengambilnya tanpa modul (grid/halaman report) perlu mengoper apa pun: modul
- * mana pun yang memakai buildReportTextUrls otomatis ikut. Disimpan per URL
- * supaya ukuran laporan lama tidak terbawa ke laporan lain.
- */
-const TEXT_PAPER_KEY = 'reportTextPaper';
-
-const rememberTextPaper = (textUrl: string, paper: TextPaperSize | null) => {
-  try {
-    if (paper) {
-      sessionStorage.setItem(
-        TEXT_PAPER_KEY,
-        JSON.stringify({ url: textUrl, ...paper })
-      );
-    } else {
-      sessionStorage.removeItem(TEXT_PAPER_KEY);
-    }
-  } catch {
-    // sessionStorage tidak tersedia -> cetak tetap jalan tanpa ukuran kertas.
-  }
-};
-
-const recallTextPaper = (textUrl: string): TextPaperSize | null => {
-  try {
-    const v = JSON.parse(sessionStorage.getItem(TEXT_PAPER_KEY) || 'null');
-    if (v && v.url === textUrl && v.widthMm > 0 && v.heightMm > 0) {
-      return { widthMm: v.widthMm, heightMm: v.heightMm };
-    }
-  } catch {
-    // isi rusak / tidak tersedia -> anggap tidak ada
-  }
-  return null;
-};
-
-/**
- * Blob .txt biasa (UTF-8) — untuk isi yang DIBACA manusia, bukan dikirim ke
- * printer. Dipakai varian 'original', yang justru gunanya memperlihatkan
- * keluaran mentah Stimulsoft apa adanya termasuk border Unicode-nya.
- */
-const asReadableBlobUrl = (content: string): string =>
-  URL.createObjectURL(
-    new Blob([content], { type: 'text/plain;charset=utf-8' })
-  );
-
-/**
- * Ubah report Stimulsoft yang SUDAH ter-render jadi Blob URL .txt siap kirim ke
- * Print Agent. Inilah satu-satunya pintu masuk untuk modul mana pun.
- *
- *   const urls = await buildReportTextUrls(mergedText, Stimulsoft);
- *   sessionStorage.setItem('reportTextUrl', urls.text);
- *   if (urls.original) sessionStorage.setItem('reportTextOriginalUrl', urls.original);
- *
- * Varian 'original' hanya dibuat saat mode develop memintanya (lihat
- * PRINT_TEXT_ORIGINAL_NEEDED di printAgent.ts); di setelan produksi fungsi ini
- * mengerjakan persis sama banyaknya seperti sebelum mode itu ada.
- *
- * @param report     hasil render template TEXT (mis. LaporanHutangTEXT.mrt)
- * @param Stimulsoft namespace Stimulsoft hasil dynamic import di pemanggil
- * @param options    hanya diisi kalau modulnya beda dari TEXT_MODE_DEFAULTS
- */
-export async function buildReportTextUrls(
-  report: any,
-  Stimulsoft: any,
-  options: TextModeOptions = {}
-): Promise<ReportTextUrls> {
-  const { linesPerPage, tableBodyRows, cpi, useZoomX, preserveTableBlanks } = {
-    ...TEXT_MODE_DEFAULTS,
-    ...options
-  };
-
-  /** Satu kali export Text dengan setelan yang diberikan. */
-  const exportText = (settings: any) =>
-    new Promise<string>((resolve, reject) => {
-      try {
-        report.exportDocumentAsync(
-          (txtData: any) => {
-            try {
-              resolve(decodeExportedText(txtData));
-            } catch (e) {
-              reject(e);
-            }
-          },
-          Stimulsoft.Report.StiExportFormat.Text,
-          null,
-          settings
-        );
-      } catch (e) {
-        reject(e);
-      }
-    });
-
-  // zoomX = SATU-SATUNYA setting yang berbeda antar CPI. Dia menentukan lebar
-  // sel karakter (9.7/zoomX, satuan 1/100 inch), jadi yang berubah cuma jumlah
-  // kolom karakter — posisi mm di MRT tetap, template tidak perlu diduplikat.
-  //
-  // killSpaceLines default Stimulsoft = true, yang membuang baris kosong
-  // sehingga jarak vertikal sisa tiap halaman hilang dan posisi
-  // Total/Terbilang/TTD tak lagi sejajar dengan form pra-cetak.
-  const settings = new Stimulsoft.Report.Export.StiTxtExportSettings();
-  settings.killSpaceLines = false;
-  settings.killSpaceGraphLines = false;
-  if (useZoomX) settings.zoomX = cpiToZoomX(cpi);
-
-  const raw = await exportText(settings);
-
-  // styleMarkers: penanda @B/@I/@U yang ditulis di template .mrt — satu-satunya
-  // sumber bold/italic/underline. Di mode 'download' penandanya tetap DIBUANG
-  // ('strip') supaya .txt yang diunduh bersih dan kolomnya tetap lurus; cuma
-  // kode escape-nya yang tidak ikut.
-  const styleMarkers = !PRINT_TEXT_MARKERS_ENABLED
-    ? false
-    : PRINT_TEXT_MODE === 'agent'
-    ? 'convert'
-    : 'strip';
-
-  const text = convertReportText(raw, {
-    preserveTableBlanks,
-    tableBodyRows,
-    styleMarkers
-  });
-
-  // Pasang preamble ESC/P (ESC @ / ESC 2 / ESC C page length) di paling depan
-  // dan escape code pemilih pitch di tiap halaman. Kode kontrol ini hanya
-  // relevan saat cetak ke Print Agent; untuk mode 'download' (cek isi teks)
-  // hasilkan teks BERSIH tanpa kode kontrol hexa.
-  const content = interleaveCpiPages([{ cpi, text }], {
-    escapeCodes: PRINT_TEXT_MODE === 'agent',
-    linesPerPage
-  });
-
-  // Varian 'original': `raw` apa adanya — tidak lewat convertReportText maupun
-  // interleaveCpiPages. Jadi border Unicode, baris kosong, penanda @B/@I/@U,
-  // dan tinggi tabel persis seperti yang dikeluarkan Stimulsoft, tanpa satu pun
-  // kode ESC/P. PRINT_TEXT_ORIGINAL_SETTINGS menentukan setelan export-nya:
-  // 'textmode' = pakai `settings` di atas (satu-satunya beda tinggal
-  // converter), 'stimulsoft' = StiTxtExportSettings bawaan pabrik, yang butuh
-  // export kedua karena zoomX/killSpaceLines-nya berbeda.
-  let original: string | null = null;
-  if (PRINT_TEXT_ORIGINAL_NEEDED) {
-    let rawOriginal: string;
-    if (PRINT_TEXT_ORIGINAL_SETTINGS === 'textmode') {
-      rawOriginal = raw;
-    } else {
-      const factory = new Stimulsoft.Report.Export.StiTxtExportSettings();
-      // Bawaan pabrik: killSpaceLines & killSpaceGraphLines = true, jadi baris
-      // yang isinya cuma spasi dibuang — termasuk ruang kosong yang memang
-      // disediakan di MRT (mis. baris ke-2 Terbilang saat datanya pendek).
-      // Flag di printAgent.ts yang menentukan perilaku itu dipertahankan atau
-      // dilepas; lihat komentarnya di sana.
-      if (!PRINT_TEXT_ORIGINAL_KILL_SPACE_LINES) {
-        factory.killSpaceLines = false;
-        factory.killSpaceGraphLines = false;
-      }
-      rawOriginal = await exportText(factory);
-    }
-    // Varian 'original' gunanya DIBACA di layar, bukan dikirim ke printer:
-    // justru border Unicode dan penanda @B/@I mentahnya yang mau dilihat. Jadi
-    // di sini UTF-8 memang yang benar — pakai asReadableBlobUrl, bukan yang
-    // byte-per-byte.
-    original = asReadableBlobUrl(rawOriginal);
-  }
-
-  const textUrl = asTextBlobUrl(content);
-  rememberTextPaper(textUrl, getReportPaperSize(report));
-  return { text: textUrl, original };
-}
-
-/**
- * Versi ringkas buildReportTextUrls untuk modul yang cuma butuh varian
- * text-mode dan tidak punya tempat menyimpan varian 'original'.
- */
-export async function buildReportTextUrl(
-  report: any,
-  Stimulsoft: any,
-  options: TextModeOptions = {}
-): Promise<string> {
-  const { text, original } = await buildReportTextUrls(
-    report,
-    Stimulsoft,
-    options
-  );
-  // Tidak ada yang akan memakai varian 'original' di jalur ini, jadi blob-nya
-  // langsung dilepas supaya tidak menggantung di memori tab.
-  if (original) URL.revokeObjectURL(original);
-  return text;
 }
 
 /** Hasil pratinjau cetak text-mode: baris per halaman + setelan yang dipakai. */
@@ -542,36 +269,22 @@ const isAgentUnreachable = (e: any): boolean =>
 interface CustomPrintTextModalProps {
   isOpen: boolean;
   onClose: () => void;
-  /** Blob URL berisi .txt hasil konversi (sessionStorage `reportTextUrl`). */
+  /** Blob URL .txt ESC/P yang dirakit backend untuk laporan ini. */
   textUrl: string;
   /**
-   * Blob URL .txt murni Stimulsoft (sessionStorage `reportTextOriginalUrl`).
-   * Hanya terisi saat mode develop; kalau kosong pemilih varian tidak muncul
-   * dan dialog berperilaku persis seperti sebelumnya.
+   * Ukuran halaman template .mrt, dikirim backend bersama berkas text mode.
+   * Dot-matrix memakainya sebagai panjang halaman & margin kanan;
+   * laser/inkjet menggambar ulang teksnya di kertas seukuran ini. Tanpa ini
+   * agent memakai kertas bawaan printer dan cetakan meleset dari form.
    */
-  originalUrl?: string | null;
+  paper?: { widthMm: number; heightMm: number } | null;
 }
-
-/** Label + keterangan tiap varian di pemilih mode dialog. */
-const VARIANT_LABELS: Record<
-  PrintTextVariant,
-  { label: string; hint: string }
-> = {
-  text: {
-    label: 'Text Mode',
-    hint: 'Hasil converter + kode ESC/P (perilaku produksi).'
-  },
-  original: {
-    label: 'Original',
-    hint: 'Keluaran export Text Stimulsoft apa adanya — tanpa converter, tanpa ESC/P.'
-  }
-};
 
 const CustomPrintTextModal: React.FC<CustomPrintTextModalProps> = ({
   isOpen,
   onClose,
   textUrl,
-  originalUrl
+  paper
 }) => {
   const [mounted, setMounted] = useState(false);
   const [printers, setPrinters] = useState<string[]>([]);
@@ -584,20 +297,7 @@ const CustomPrintTextModal: React.FC<CustomPrintTextModalProps> = ({
   const [loadingPrinters, setLoadingPrinters] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Varian isi yang dikirim ke printer. Sengaja TIDAK di-reset tiap dialog
-  // dibuka: saat membandingkan dua varian, pilihan terakhir yang dipertahankan
-  // lebih enak dipakai. Kalau pemilihnya disembunyikan nilainya tetap 'text'.
-  const [variant, setVariant] = useState<PrintTextVariant>('text');
-
   const innerRef = useRef<HTMLDivElement>(null);
-
-  // Pemilih varian hanya muncul kalau flag develop menyala DAN varian
-  // 'original'-nya memang ikut dibuat saat laporan dirender.
-  const showVariantPicker =
-    PRINT_TEXT_DIALOG_MODES_ENABLED && Boolean(originalUrl);
-  const activeVariant: PrintTextVariant = showVariantPicker ? variant : 'text';
-  const activeUrl =
-    activeVariant === 'original' && originalUrl ? originalUrl : textUrl;
 
   useEffect(() => setMounted(true), []);
 
@@ -688,7 +388,7 @@ const CustomPrintTextModal: React.FC<CustomPrintTextModalProps> = ({
       setError('Pilih printer terlebih dahulu.');
       return;
     }
-    if (!activeUrl) {
+    if (!textUrl) {
       setError('File teks laporan belum tersedia.');
       return;
     }
@@ -697,17 +397,9 @@ const CustomPrintTextModal: React.FC<CustomPrintTextModalProps> = ({
     setError(null);
 
     try {
-      const res = await fetch(activeUrl);
+      const res = await fetch(textUrl);
       const blob = await res.blob();
 
-      // widthMm/heightMm = ukuran halaman MRT. Agent 2.3.7+ memaksanya jadi
-      // panjang halaman di dot-matrix (sama dengan ESC C dari linesPerPage,
-      // 139,7 mm = 33 baris) dan mengabaikannya di laser/inkjet.
-      //
-      // Varian 'original' sengaja TIDAK dikirimi ukuran: gunanya memperlihatkan
-      // export Stimulsoft apa adanya dengan setelan bawaan printer.
-      const paper =
-        activeVariant === 'original' ? null : recallTextPaper(textUrl);
       await sendRawPrint({
         printer,
         data: blob,
@@ -778,45 +470,6 @@ const CustomPrintTextModal: React.FC<CustomPrintTextModalProps> = ({
           </div>
 
           <div className="flex flex-col gap-3 border border-blue-500 border-b-[#dddddd] bg-white px-4 py-4">
-            {/* Pemilih varian isi .txt — HANYA masa develop. Disembunyikan
-                selama PRINT_TEXT_DIALOG_MODES_ENABLED = false, sehingga
-                dialognya kembali persis seperti versi satu-mode. */}
-            {showVariantPicker ? (
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold uppercase tracking-wider text-gray-700">
-                  Mode Cetak
-                </label>
-                <div
-                  className="flex flex-row items-center overflow-hidden rounded-sm border border-slate-400"
-                  role="group"
-                  aria-label="Mode isi file teks"
-                >
-                  {(Object.keys(VARIANT_LABELS) as PrintTextVariant[]).map(
-                    (v) => (
-                      <button
-                        key={v}
-                        type="button"
-                        disabled={isPrinting}
-                        aria-pressed={activeVariant === v}
-                        onClick={() => setVariant(v)}
-                        className={cn(
-                          'flex-1 px-2 py-1 text-xs transition-colors disabled:opacity-60',
-                          activeVariant === v
-                            ? 'bg-slate-600 text-white'
-                            : 'bg-white text-slate-600 hover:bg-slate-100'
-                        )}
-                      >
-                        {VARIANT_LABELS[v].label}
-                      </button>
-                    )
-                  )}
-                </div>
-                <p className="text-[11px] leading-tight text-gray-500">
-                  {VARIANT_LABELS[activeVariant].hint}
-                </p>
-              </div>
-            ) : null}
-
             {/* Printer */}
             <div className="flex flex-col gap-1">
               <label className="text-xs font-semibold uppercase tracking-wider text-gray-700">

@@ -2,21 +2,18 @@
 
 import React, { useEffect, useState } from 'react';
 import { Worker, Viewer } from '@react-pdf-viewer/core';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/core/lib/styles/index.css';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/default-layout/lib/styles/index.css';
 import { printPlugin } from '@react-pdf-viewer/print';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/print/lib/styles/index.css';
 import { zoomPlugin } from '@react-pdf-viewer/zoom';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/zoom/lib/styles/index.css';
 
 import { IoMdClose } from 'react-icons/io';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import CustomPrintModal from '@/components/custom-ui/CustomPrint';
 import { HeaderPdfViewer } from '@/components/custom-ui/HeaderPdfViewer';
+import { useReportTextMode } from '@/hooks/useReportTextMode';
 import * as pdfjs from 'pdfjs-dist/package.json';
 
 interface ReportPdfViewerProps {
@@ -25,6 +22,15 @@ interface ReportPdfViewerProps {
   url: string;
   title?: string;
   onExport?: () => void | Promise<void>;
+  /**
+   * Berkas text mode dari job yang sama. Hanya terisi kalau modulnya punya
+   * template `<nama>TEXT.mrt` di backend; kalau kosong, tab Grafis/Text tidak
+   * muncul dan viewer ini sama persis seperti sebelumnya.
+   */
+  textPdfUrl?: string;
+  textUrl?: string;
+  filename?: string;
+  paper?: { widthMm: number; heightMm: number };
 }
 
 /**
@@ -37,17 +43,34 @@ function ReportPdfViewerContent({
   url,
   onExport,
   onClose,
-  title
+  title,
+  textPdfUrl,
+  textUrl,
+  filename,
+  paper
 }: {
   url: string;
   onExport?: () => void | Promise<void>;
   onClose: () => void;
   title: string;
+  textPdfUrl?: string;
+  textUrl?: string;
+  filename?: string;
+  paper?: { widthMm: number; heightMm: number };
 }) {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
   const printPluginInstance = printPlugin();
   const zoomPluginInstance = zoomPlugin();
+
+  const textMode = useReportTextMode({
+    pdfUrl: url,
+    textPdfUrl,
+    textUrl,
+    filename,
+    paper
+  });
+  const activePdfUrl = textMode.activePdfUrl ?? url;
 
   // Toolbar yang sama persis dengan halaman /reports/* — navigasi halaman,
   // zoom popover, Download / Print / Export / Share, fullscreen, dan burger
@@ -59,7 +82,8 @@ function ReportPdfViewerContent({
     () => setIsPrintModalOpen(true),
     printPluginInstance,
     zoomPluginInstance,
-    url
+    activePdfUrl,
+    textMode
   );
 
   return (
@@ -185,16 +209,19 @@ function ReportPdfViewerContent({
           <CustomPrintModal
             isOpen={isPrintModalOpen}
             onClose={() => setIsPrintModalOpen(false)}
-            docUrl={url}
+            docUrl={activePdfUrl}
             showPages={true}
           />
 
-          {url ? (
+          {activePdfUrl ? (
             <Worker
               workerUrl={`https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.js`}
             >
               <Viewer
-                fileUrl={url}
+                // Dokumen berganti saat tab dipindah; tanpa key, pdf.js
+                // menahan dokumen yang lama.
+                key={activePdfUrl}
+                fileUrl={activePdfUrl}
                 defaultScale={1}
                 plugins={[
                   printPluginInstance,
@@ -220,7 +247,11 @@ const ReportPdfViewer: React.FC<ReportPdfViewerProps> = ({
   onClose,
   url,
   title = 'Laporan PDF',
-  onExport
+  onExport,
+  textPdfUrl,
+  textUrl,
+  filename,
+  paper
 }) => {
   if (!isOpen) return null;
 
@@ -251,6 +282,10 @@ const ReportPdfViewer: React.FC<ReportPdfViewerProps> = ({
       >
         <ReportPdfViewerContent
           url={url}
+          textPdfUrl={textPdfUrl}
+          textUrl={textUrl}
+          filename={filename}
+          paper={paper}
           title={title}
           onExport={onExport}
           onClose={onClose}

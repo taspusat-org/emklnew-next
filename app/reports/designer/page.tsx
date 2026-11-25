@@ -34,11 +34,18 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/lib/store/store';
-import { hasMrtTemplate, loadStimulsoft } from '@/lib/utils/report-text-mode';
+import { loadStimulsoft } from '@/lib/utils/report-text-mode';
+import {
+  getReportTemplateFn,
+  saveReportTemplateFn,
+  type ReportTemplate
+} from '@/lib/apis/reportTemplate.api';
+import { MRT_CONVERTER_VERSION } from '@/lib/utils/mrt-converter';
 import {
   buildReportTextPages,
   TEXT_MODE_DEFAULTS,
-  type ReportTextPages
+  type ReportTextPages,
+  type TextModeOptions
 } from '@/components/custom-ui/CustomPrintText';
 import TextModePreview from '@/components/custom-ui/TextModePreview';
 
@@ -64,6 +71,9 @@ const ReportDesigner = () => {
   // Pratinjau terakhir yang sudah dirender, dipakai membandingkan apakah
   // perubahan di designer benar-benar mengubah isi template.
   const terakhirRef = useRef<string>('');
+  // Setelan cetak dari backend (linesPerPage, cpi, tableBodyRows). Pratinjau
+  // HARUS memakai angka ini, bukan default frontend — yang mencetak backend.
+  const setelanRef = useRef<Partial<TextModeOptions>>({});
   const refreshRef = useRef<() => void>(() => {});
   const sibukRef = useRef(false);
   const antreRef = useRef(false);
@@ -117,7 +127,9 @@ const ReportDesigner = () => {
       salinan.dictionary.synchronize();
 
       await new Promise<void>((resolve) => salinan.renderAsync(resolve));
-      setPreview(await buildReportTextPages(salinan, Stimulsoft));
+      setPreview(
+        await buildReportTextPages(salinan, Stimulsoft, setelanRef.current)
+      );
       setNotice(null);
       setStatus(null);
     } catch (e: any) {
@@ -141,21 +153,15 @@ const ReportDesigner = () => {
       setBusy(true);
       setStatus(`Menyimpan ${name}…`);
       try {
-        const res = await fetch('/api/report-template', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, content: json })
-        });
-        const hasil = await res.json().catch(() => null);
-        if (!res.ok) {
-          throw new Error(hasil?.message ?? `Gagal menyimpan (${res.status}).`);
-        }
+        await saveReportTemplateFn(name, json);
         setStatus(`${name} tersimpan.`);
         // Template berubah -> pratinjaunya ikut disegarkan supaya yang terlihat
         // selalu versi yang baru disimpan.
         void refreshPreview();
       } catch (e: any) {
-        setStatus(`Gagal menyimpan: ${e?.message ?? e}`);
+        setStatus(
+          `Gagal menyimpan: ${e?.response?.data?.message ?? e?.message ?? e}`
+        );
       } finally {
         setBusy(false);
       }
@@ -174,12 +180,25 @@ const ReportDesigner = () => {
 
         const report = new Stimulsoft.Report.StiReport();
 
-        // Template yang didesain dipakai kalau sudah ada; kalau belum, mulai
-        // dari `base` (biasanya versi grafisnya) lalu disimpan dengan nama TEXT.
-        const adaMrt = await hasMrtTemplate(mrtName);
-        const sumber = adaMrt ? mrtName : baseName;
-        if (sumber) report.loadFile(`/reports/${sumber}`);
+        // Template tinggal di backend, jadi diambil lewat API — bukan
+        // /reports/*.mrt milik frontend, yang sudah tidak ada lagi. Kalau
+        // versi TEXT-nya belum ada, designer dibuka dengan isi template grafis
+        // sebagai titik awal.
+        let tpl: ReportTemplate = await getReportTemplateFn(mrtName);
+        const adaMrt = tpl.exists;
+        if (!adaMrt && baseName) tpl = await getReportTemplateFn(baseName);
         if (dibatalkan) return;
+
+        if (tpl.content) report.load(tpl.content);
+        setelanRef.current = tpl.textModeDefaults;
+
+        if (tpl.converterVersion !== MRT_CONVERTER_VERSION) {
+          setNotice(
+            `Versi converter beda (server ${tpl.converterVersion}, browser ` +
+              `${MRT_CONVERTER_VERSION}). Pratinjau bisa tidak sama dengan ` +
+              'hasil cetak — salin ulang mrt-converter.js.'
+          );
+        }
 
         report.dictionary.dataSources.clear();
         const dataSet = buildDataSet(Stimulsoft);

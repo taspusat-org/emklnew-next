@@ -45,12 +45,23 @@ export interface ReportToast {
   filename?: string;
   onExport?: ReportExportHandler;
   error?: string;
+  /** Berkas text mode, hanya terisi kalau modulnya punya template TEXT. */
+  textPdfUrl?: string;
+  textUrl?: string;
+  paper?: { widthMm: number; heightMm: number };
 }
 
 export interface ReportViewer {
   url: string;
   title: string;
   onExport?: ReportExportHandler;
+  /** PDF layout text mode, untuk tab Text Mode di toolbar viewer. */
+  textPdfUrl?: string;
+  /** .txt ESC/P yang dikirim ke Print Agent saat tab Text Mode aktif. */
+  textUrl?: string;
+  filename?: string;
+  /** Ukuran halaman template .mrt, diteruskan ke Print Agent. */
+  paper?: { widthMm: number; heightMm: number };
 }
 
 export interface GenerateReportOptions {
@@ -105,7 +116,16 @@ export function useReportPdf() {
   }, []);
 
   const fetchAndStoreFile = useCallback(
-    async (jobId: string, downloadPath: string, kind: ReportToastKind) => {
+    async (
+      jobId: string,
+      downloadPath: string,
+      kind: ReportToastKind,
+      textPaths?: {
+        textPdfUrl?: string;
+        textUrl?: string;
+        paper?: { widthMm: number; heightMm: number };
+      }
+    ) => {
       const berkas = KIND_LABEL[kind];
       updateToast(jobId, {
         status: 'fetching',
@@ -117,12 +137,34 @@ export function useReportPdf() {
           KIND_MIME[kind]
         );
         const blobUrl = URL.createObjectURL(blob);
+
+        // Berkas text mode diambil dari job yang SAMA. Kegagalannya tidak
+        // membatalkan laporan: PDF grafisnya tetap tampil, cuma tab Text Mode
+        // yang tidak muncul.
+        let textPdfUrl: string | undefined;
+        let textUrl: string | undefined;
+        if (textPaths?.textPdfUrl && textPaths.textUrl) {
+          try {
+            const [textPdf, text] = await Promise.all([
+              downloadReportFileFn(textPaths.textPdfUrl, PDF_MIME),
+              downloadReportFileFn(textPaths.textUrl, 'text/plain')
+            ]);
+            textPdfUrl = URL.createObjectURL(textPdf.blob);
+            textUrl = URL.createObjectURL(text.blob);
+          } catch (err) {
+            console.error('[report] gagal mengunduh berkas text mode:', err);
+          }
+        }
+
         updateToast(jobId, {
           status: 'done',
           step: `${berkas} siap!`,
           percent: 100,
           blobUrl,
-          filename
+          filename,
+          textPdfUrl,
+          textUrl,
+          paper: textPdfUrl ? textPaths?.paper : undefined
         });
       } catch (err: any) {
         updateToast(jobId, {
@@ -149,16 +191,17 @@ export function useReportPdf() {
     [disconnectJob]
   );
 
-  const openViewer = useCallback(
-    (url: string, title: string, onExport?: ReportExportHandler) => {
-      setViewer({ url, title, onExport });
-    },
-    []
-  );
+  const openViewer = useCallback((next: ReportViewer) => {
+    setViewer(next);
+  }, []);
 
   const closeViewer = useCallback(() => {
     setViewer((current) => {
+      // Ketiga blob milik satu laporan dilepas bersama: sesudah viewer
+      // ditutup tidak ada lagi yang memakainya.
       if (current?.url) URL.revokeObjectURL(current.url);
+      if (current?.textPdfUrl) URL.revokeObjectURL(current.textPdfUrl);
+      if (current?.textUrl) URL.revokeObjectURL(current.textUrl);
       return null;
     });
   }, []);
@@ -228,12 +271,26 @@ export function useReportPdf() {
             percent: number;
             status: 'processing' | 'done' | 'error';
             downloadUrl?: string;
+            textPdfUrl?: string;
+            textUrl?: string;
+            paperWidthMm?: number;
+            paperHeightMm?: number;
             error?: string;
           }) => {
             if (data.status === 'done') {
               updateToast(jobId, { percent: 100, step: data.step });
               disconnectJob(jobId);
-              void fetchAndStoreFile(jobId, data.downloadUrl!, kind);
+              void fetchAndStoreFile(jobId, data.downloadUrl!, kind, {
+                textPdfUrl: data.textPdfUrl,
+                textUrl: data.textUrl,
+                paper:
+                  data.paperWidthMm && data.paperHeightMm
+                    ? {
+                        widthMm: data.paperWidthMm,
+                        heightMm: data.paperHeightMm
+                      }
+                    : undefined
+              });
               return;
             }
 
