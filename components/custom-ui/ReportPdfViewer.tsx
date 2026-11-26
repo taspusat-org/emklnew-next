@@ -36,6 +36,11 @@ interface ReportPdfViewerProps {
   cpi?: number;
   /** Job yang menghasilkan laporan ini, untuk tombol Designer (dev). */
   jobId?: string;
+  /**
+   * Pilihan halaman di dialog cetak. Default true; modul master-detail
+   * mengirim false lewat generateReport({ showPages: false }).
+   */
+  showPages?: boolean;
 }
 
 /**
@@ -54,7 +59,8 @@ function ReportPdfViewerContent({
   paper,
   linesPerPage,
   cpi,
-  jobId
+  jobId,
+  showPages = true
 }: {
   url: string;
   onExport?: () => void | Promise<void>;
@@ -66,6 +72,7 @@ function ReportPdfViewerContent({
   linesPerPage?: number;
   cpi?: number;
   jobId?: string;
+  showPages?: boolean;
 }) {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
@@ -249,10 +256,7 @@ function ReportPdfViewerContent({
                 isOpen={isPrintModalOpen}
                 onClose={() => setIsPrintModalOpen(false)}
                 docUrl={activePdfUrl}
-                // Laporan dicetak utuh: satu bukti = satu dokumen, memilih
-                // halaman ganjil/genap/sebagian cuma menghasilkan cetakan yang
-                // tidak sah. Pilihan PAGES-nya ada di CustomPrint.
-                showPages={false}
+                showPages={showPages}
               />
 
               {activePdfUrl ? (
@@ -295,7 +299,8 @@ const ReportPdfViewer: React.FC<ReportPdfViewerProps> = ({
   paper,
   linesPerPage,
   cpi,
-  jobId
+  jobId,
+  showPages
 }) => {
   if (!isOpen) return null;
 
@@ -332,6 +337,7 @@ const ReportPdfViewer: React.FC<ReportPdfViewerProps> = ({
           linesPerPage={linesPerPage}
           cpi={cpi}
           jobId={jobId}
+          showPages={showPages}
           title={title}
           onExport={onExport}
           onClose={onClose}

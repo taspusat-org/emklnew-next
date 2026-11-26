@@ -110,6 +110,7 @@ function ReportToastItem({
       paper: toast.paper,
       linesPerPage: toast.linesPerPage,
       cpi: toast.cpi,
+      showPages: toast.showPages,
       jobId: toast.jobId
     });
     onDismiss(toast.jobId);

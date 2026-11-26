@@ -50,6 +50,8 @@ export interface ReportToast {
   paper?: { widthMm: number; heightMm: number };
   linesPerPage?: number;
   cpi?: number;
+  /** Boleh memilih halaman di dialog cetak. Lihat GenerateReportOptions. */
+  showPages?: boolean;
 }
 
 export interface ReportViewer {
@@ -72,6 +74,8 @@ export interface ReportViewer {
    * viewer untuk mengambil template + data yang PERSIS dirender job itu.
    */
   jobId?: string;
+  /** Boleh memilih halaman di dialog cetak. Lihat GenerateReportOptions. */
+  showPages?: boolean;
 }
 
 export interface GenerateReportOptions {
@@ -79,6 +83,14 @@ export interface GenerateReportOptions {
   payload: any | (() => Promise<any>);
   apiFn: (payload: any) => Promise<{ jobId: string }>;
   onExport?: ReportExportHandler;
+  /**
+   * Pilihan halaman (All / ganjil / genap / sebagian) di dialog cetak.
+   * Default true — laporan daftar master memang wajar dicetak sebagian.
+   *
+   * Kirim `false` di modul master-detail: satu bukti itu satu dokumen utuh,
+   * mencetak sebagian halamannya menghasilkan bukti yang tidak sah.
+   */
+  showPages?: boolean;
 }
 
 export type GenerateExportOptions = Omit<GenerateReportOptions, 'onExport'>;
@@ -230,7 +242,8 @@ export function useReportPdf() {
           step: 'Mempersiapkan…',
           percent: 0,
           status: 'connecting',
-          onExport: opts.onExport
+          onExport: opts.onExport,
+          showPages: opts.showPages
         }
       ]);
 

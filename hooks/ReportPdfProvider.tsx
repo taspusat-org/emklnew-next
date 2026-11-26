@@ -59,6 +59,7 @@ export function ReportPdfProvider({ children }: { children: React.ReactNode }) {
         paper={viewer?.paper}
         linesPerPage={viewer?.linesPerPage}
         cpi={viewer?.cpi}
+        showPages={viewer?.showPages}
         jobId={viewer?.jobId}
       />
     </ReportPdfContext.Provider>
