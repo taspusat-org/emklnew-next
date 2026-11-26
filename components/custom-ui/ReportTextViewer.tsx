@@ -33,6 +33,7 @@ import ReportModeTabs from '@/components/custom-ui/ReportModeTabs';
 import TextModePaper from '@/components/custom-ui/TextModePaper';
 import { PRINT_TEXT_MODE, downloadTextBlob } from '@/lib/apis/printAgent';
 import { pecahHalamanTeks } from '@/lib/utils/report-text-mode';
+import { useAlert } from '@/lib/store/client/useAlert';
 import type { ReportTextModeViewer } from '@/hooks/useReportTextMode';
 import { cn } from '@/lib/utils';
 
@@ -84,6 +85,7 @@ const ReportTextViewer: React.FC<ReportTextViewerProps> = ({
   const [halaman, setHalaman] = useState(1);
   const [isPrintOpen, setIsPrintOpen] = useState(false);
 
+  const { alert } = useAlert();
   const rootRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
   const halamanRef = useRef<Array<HTMLDivElement | null>>([]);
@@ -127,7 +129,11 @@ const ReportTextViewer: React.FC<ReportTextViewerProps> = ({
    */
   const handlePrint = useCallback(async () => {
     if (!textUrl) {
-      alert('Laporan text mode belum tersedia');
+      void alert({
+        title: 'Laporan text mode belum tersedia',
+        variant: 'danger',
+        submitText: 'OK'
+      });
       return;
     }
 
@@ -137,13 +143,17 @@ const ReportTextViewer: React.FC<ReportTextViewerProps> = ({
         downloadTextBlob(await res.blob(), namaUnduhan(filename));
       } catch (error) {
         console.error('Error downloading report text:', error);
-        alert('Gagal mengunduh file teks laporan');
+        void alert({
+          title: 'Gagal mengunduh file teks laporan',
+          variant: 'danger',
+          submitText: 'OK'
+        });
       }
       return;
     }
 
     setIsPrintOpen(true);
-  }, [textUrl, filename]);
+  }, [textUrl, filename, alert]);
 
   // Jalur cetak untuk Ctrl+P: yang membajak pintasannya listener global milik
   // HeaderPdfViewer, viewer induk yang mengarahkannya ke sini saat mode text.
@@ -163,7 +173,11 @@ const ReportTextViewer: React.FC<ReportTextViewerProps> = ({
       downloadTextBlob(await res.blob(), namaUnduhan(filename));
     } catch (error) {
       console.error('Error downloading report text:', error);
-      alert('Gagal mengunduh file teks laporan');
+      void alert({
+        title: 'Gagal mengunduh file teks laporan',
+        variant: 'danger',
+        submitText: 'OK'
+      });
     }
   };
 

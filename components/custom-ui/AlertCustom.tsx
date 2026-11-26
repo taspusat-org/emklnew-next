@@ -7,6 +7,10 @@ import { FaTimes } from 'react-icons/fa';
 import { HiCheckCircle } from 'react-icons/hi';
 import { HiExclamationTriangle } from 'react-icons/hi2';
 import useDisableBodyScroll from '@/lib/hooks/useDisableBodyScroll';
+import {
+  downloadPrintAgentInstaller,
+  PRINT_AGENT_INSTALLER_URL
+} from '@/lib/apis/printAgent';
 
 export interface AlertOptions {
   title: string;
@@ -216,18 +220,13 @@ export default function Alert({
             {link && (
               <div className="mt-2">
                 <a
-                  href="https://web.transporindo.com/tutorial-agent-printer/"
-                  target="_blank"
+                  href={PRINT_AGENT_INSTALLER_URL}
                   rel="noopener noreferrer"
                   className="cursor-pointer text-sm text-blue-500 underline hover:text-blue-700"
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    window.open(
-                      'https://web.transporindo.com/tutorial-agent-printer/',
-                      '_blank',
-                      'noopener,noreferrer'
-                    );
+                    downloadPrintAgentInstaller();
                   }}
                   onPointerDown={(e) => e.stopPropagation()}
                 >

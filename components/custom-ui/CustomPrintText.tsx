@@ -49,6 +49,7 @@ import { FaPrint, FaTimes } from 'react-icons/fa';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import useDisableBodyScroll from '@/lib/hooks/useDisableBodyScroll';
+import { useAlert } from '@/lib/store/client/useAlert';
 import {
   fetchPrinters,
   fetchPrinterKinds,
@@ -235,7 +236,7 @@ export async function buildReportTextPages(
 
 /** Pesan untuk user awam kalau Print Agent belum terpasang di PC-nya. */
 const AGENT_MISSING_MESSAGE =
-  'Program Cetakan Text belum terinstall silahkan hubungi Tim IT';
+  'Program cetakan text belum ada, silahkan install terlebih dahulu';
 
 /**
  * Bedakan "agent tidak ada" dari "agent ada tapi menolak".
@@ -287,16 +288,21 @@ const CustomPrintTextModal: React.FC<CustomPrintTextModalProps> = ({
   const [isPrinting, setIsPrinting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const innerRef = useRef<HTMLDivElement>(null);
+  const { alert } = useAlert();
 
   useEffect(() => setMounted(true), []);
 
   // Agent tidak terpasang -> dialog ini tidak ada gunanya dibuka. Tutup dulu,
-  // baru alert. setTimeout-nya perlu: alert() memblokir thread, kalau dipanggil
-  // langsung React belum sempat melepas dialognya dan dialog itu masih terlihat
-  // di belakang kotak alert.
+  // baru tampilkan alert aplikasi — yang SAMA dengan cetak grafis, lengkap
+  // dengan tautan INSTALL PRINTER-nya (link: true), bukan window.alert.
   const closeWithAgentAlert = () => {
     onClose();
-    setTimeout(() => window.alert(AGENT_MISSING_MESSAGE), 0);
+    void alert({
+      title: AGENT_MISSING_MESSAGE,
+      variant: 'danger',
+      submitText: 'OK',
+      link: true
+    });
   };
 
   // Ambil daftar printer tiap kali dialog dibuka — agent bisa saja baru
@@ -366,7 +372,8 @@ const CustomPrintTextModal: React.FC<CustomPrintTextModalProps> = ({
     return () => {
       cancelled = true;
     };
-    // closeWithAgentAlert cuma memanggil onClose, tidak perlu ikut dependency.
+    // closeWithAgentAlert cuma memanggil onClose + alert store, dua-duanya
+    // stabil, jadi tidak perlu ikut dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 

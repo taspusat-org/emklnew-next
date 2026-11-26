@@ -378,3 +378,28 @@ export function downloadTextBlob(blob: Blob, filename = 'laporan.txt'): void {
   // Beri jeda sebelum revoke supaya download sempat mulai.
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/**
+ * Pemasang Print Agent untuk operator. Dipakai tautan INSTALL PRINTER di
+ * alert "printer belum ada" — berlaku untuk cetak grafis maupun text mode,
+ * karena program yang kurang itu-itu juga.
+ */
+export const PRINT_AGENT_INSTALLER_URL =
+  'https://web.transporindo.com/programprinter/Transporindo%20Printer.exe';
+
+/**
+ * Unduh pemasang Print Agent.
+ *
+ * Atribut `download` diabaikan lintas-origin, tapi server mengirim
+ * `Content-Type: application/x-msdownload` sehingga browser tetap mengunduh
+ * dan halaman yang sedang dibuka tidak ikut berpindah.
+ */
+export function downloadPrintAgentInstaller(): void {
+  const a = document.createElement('a');
+  a.href = PRINT_AGENT_INSTALLER_URL;
+  a.download = 'Transporindo Printer.exe';
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
