@@ -93,11 +93,13 @@ export default function Alert({
   }, [open, isLoading]);
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (
-      e.target === submitButtonRef.current ||
-      e.target === closeButtonRef.current ||
-      isLoading
-    ) {
+    // Pointerdown di atas kendali apa pun TIDAK boleh memulai drag:
+    // setPointerCapture di bawah membelokkan pointerup berikutnya ke kotak
+    // dialog, jadi click-nya tidak pernah sampai ke tombolnya. Dulu hanya
+    // tombol submit dan X yang dikecualikan lewat ref, sehingga tombol Batal
+    // (yang tidak punya ref) tampak hidup tapi tidak bereaksi sama sekali.
+    const target = e.target as HTMLElement | null;
+    if (isLoading || target?.closest('button, a, input, select, textarea')) {
       e.stopPropagation();
       return;
     }
