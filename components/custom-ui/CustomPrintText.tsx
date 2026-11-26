@@ -50,6 +50,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import useDisableBodyScroll from '@/lib/hooks/useDisableBodyScroll';
 import { useAlert } from '@/lib/store/client/useAlert';
+import { getPrintModalRoot } from '@/lib/utils/printModalRoot';
 import {
   fetchPrinters,
   fetchPrinterKinds,
@@ -423,18 +424,23 @@ const CustomPrintTextModal: React.FC<CustomPrintTextModalProps> = ({
 
   if (!mounted || !isOpen) return null;
 
-  const portalRoot = document.body;
-
+  // `pointerEvents: 'auto'` di dua lapisan ini WAJIB, bukan gaya-gayaan:
+  // dialog ini dibuka dari dalam viewer laporan yang sebuah Radix Dialog, dan
+  // Radix memasang `pointer-events: none` di <body> selama terbuka. Tanpa
+  // keduanya dialognya terlihat tapi mati total — dropdown, Print, bahkan
+  // tombol tutupnya tidak bereaksi. Lihat getPrintModalRoot.
   const modalContent = (
     <>
       <div
         className="fixed inset-0 z-[2147483640] bg-black/30"
+        style={{ pointerEvents: 'auto' }}
         onClick={!isPrinting ? onClose : undefined}
         aria-hidden="true"
       />
 
       <div
         className="fixed inset-0 z-[2147483641] flex items-center justify-center p-4"
+        style={{ pointerEvents: 'auto' }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="print-text-dialog-title"
@@ -540,7 +546,7 @@ const CustomPrintTextModal: React.FC<CustomPrintTextModalProps> = ({
     </>
   );
 
-  return createPortal(modalContent, portalRoot);
+  return createPortal(modalContent, getPrintModalRoot());
 };
 
 export default CustomPrintTextModal;

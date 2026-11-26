@@ -249,7 +249,10 @@ function ReportPdfViewerContent({
                 isOpen={isPrintModalOpen}
                 onClose={() => setIsPrintModalOpen(false)}
                 docUrl={activePdfUrl}
-                showPages={true}
+                // Laporan dicetak utuh: satu bukti = satu dokumen, memilih
+                // halaman ganjil/genap/sebagian cuma menghasilkan cetakan yang
+                // tidak sah. Pilihan PAGES-nya ada di CustomPrint.
+                showPages={false}
               />
 
               {activePdfUrl ? (
