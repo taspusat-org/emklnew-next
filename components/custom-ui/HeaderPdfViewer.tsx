@@ -39,6 +39,7 @@ import {
 import { MdFullscreen } from 'react-icons/md';
 
 import ReportModeTabs from '@/components/custom-ui/ReportModeTabs';
+import { useAlert } from '@/lib/store/client/useAlert';
 import type { ReportTextModeViewer } from '@/hooks/useReportTextMode';
 
 // Fungsi untuk membuat instance custom layout plugin
@@ -63,13 +64,9 @@ export const HeaderPdfViewer = (
   // production cabang ini hilang dari bundle — bukan disembunyikan CSS.
   // Berlaku untuk SEMUA modul tanpa kode tambahan: yang dibutuhkan cuma jobId
   // laporan yang sedang tampil, dan backend yang memegang template + datanya.
+  const { alert } = useAlert();
+
   const bisaDesigner = process.env.NODE_ENV === 'development' && Boolean(jobId);
-  const bukaDesigner = () => {
-    window.open(
-      `/reports/designer?job=${encodeURIComponent(jobId!)}`,
-      '_blank'
-    );
-  };
 
   // Tombol pindah mode cuma relevan kalau modulnya memang punya laporan
   // text-mode (template *TEXT.mrt-nya ada).
@@ -80,6 +77,38 @@ export const HeaderPdfViewer = (
   // download milik @react-pdf-viewer tidak punya dokumen untuk dipegang.
   const hasTextMode = Boolean(textMode?.available);
 
+  /**
+   * Buka designer template text-mode.
+   *
+   * Kalau modulnya BELUM punya `<nama>TEXT.mrt`, designer terbuka dengan isi
+   * template grafisnya sebagai titik awal — dan sekali Ctrl+S ditekan, modul
+   * itu resmi punya text mode. Di modul yang bukan master-detail itu bukan
+   * yang diinginkan siapa pun, jadi ditahan dengan konfirmasi dulu.
+   */
+  const bukaDesigner = async () => {
+    if (!hasTextMode) {
+      try {
+        await alert({
+          title:
+            'Modul ini belum ada MRT Text Mode & Designer ini untuk cetakan ' +
+            'Text Mode Master Detail, apakah anda yakin ingin lanjut ?, ' +
+            'jangan lanjut jika Modul ini bukan Master Detail',
+          variant: 'danger',
+          submitText: 'Lanjut',
+          cancelText: 'Batal',
+          catchOnCancel: true
+        });
+      } catch {
+        return;
+      }
+    }
+
+    window.open(
+      `/reports/designer?job=${encodeURIComponent(jobId!)}`,
+      '_blank'
+    );
+  };
+
   const handlePrint = () => onPrint();
 
   // Listener Ctrl+P dipasang sekali (deps []), jadi closure-nya cepat basi.
@@ -89,7 +118,11 @@ export const HeaderPdfViewer = (
   handlePrintRef.current = handlePrint;
   const handleSharePdf = async () => {
     if (!pdfUrl) {
-      alert('PDF belum tersedia');
+      void alert({
+        title: 'PDF belum tersedia',
+        variant: 'danger',
+        submitText: 'OK'
+      });
       return;
     }
 
@@ -117,11 +150,19 @@ export const HeaderPdfViewer = (
       // Fallback: copy URL ke clipboard
       else {
         await navigator.clipboard.writeText(pdfUrl);
-        alert('Link PDF berhasil disalin ke clipboard:\n' + pdfUrl);
+        void alert({
+          title: 'Link PDF berhasil disalin ke clipboard',
+          variant: 'success',
+          submitText: 'OK'
+        });
       }
     } catch (error) {
       console.error('Error sharing PDF:', error);
-      alert('Gagal membagikan PDF');
+      void alert({
+        title: 'Gagal membagikan PDF',
+        variant: 'danger',
+        submitText: 'OK'
+      });
     }
   };
   useEffect(() => {
@@ -658,7 +699,7 @@ export const HeaderPdfViewer = (
 
                   {bisaDesigner ? (
                     <button
-                      onClick={bukaDesigner}
+                      onClick={() => void bukaDesigner()}
                       title="Desain template text mode dari laporan ini"
                       className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-slate-600 px-2 py-0.5 text-white transition-colors hover:bg-slate-700 lg:gap-2 lg:px-3 lg:py-1"
                     >
