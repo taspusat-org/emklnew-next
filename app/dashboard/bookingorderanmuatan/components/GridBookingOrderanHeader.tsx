@@ -18,6 +18,7 @@ import {
   generateBookingOrderanReportFn
 } from '@/lib/apis/report.api';
 import { Checkbox } from '@/components/ui/checkbox';
+import { NOMOR_CELL_BOX } from '@/constants/constant';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAlert } from '@/lib/store/client/useAlert';
 import { useSelector, useDispatch } from 'react-redux';
@@ -734,80 +735,88 @@ const GridBookingMuatan = () => {
     onGoToLastPage: handleGoToLastPage
   });
 
+  // Tombol silang di header kolom NO: kosongkan SEMUA filter kolom + search
+  // global DAN kembalikan grid ke keadaan awal load. Wajib ikut
+  // resetBufferingCache/setRows/setCurrentPage: kalau hanya setFilters,
+  // halaman 2-5 di cache masih berisi data hasil filter lama sementara
+  // tampilan filter sudah kembali kosong.
+  const handleClearAllFilters = () => {
+    cancelPreviousRequest(abortControllerRef);
+    pendingSelectIdxRef.current = 1;
+    setFilters((prev) => ({
+      ...prev,
+      search: '',
+      page: 1,
+      filters: filterBookingOrderanMuatan
+    }));
+    setInputValue('');
+    setCheckedRows(new Set());
+    setIsAllSelected(false);
+    setRows([]);
+    setCurrentPage(1);
+    setSelectedRow(0);
+    selectedRowRef.current = 0;
+    resetBufferingCache();
+  };
+
   const columns = useMemo((): Column<BookingOrderanMuatan>[] => {
     return [
       {
         key: 'nomor',
         name: 'NO',
-        width: 50,
+        width: 40,
         headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full flex-col items-center gap-1">
-            <div className="headers-cell h-[50%] items-center justify-center text-center">
-              <p className="text-sm font-normal">No.</p>
+        renderHeaderCell: () => (
+          // gap-1 WAJIB sama dengan kolom lain: dua anak h-[50%] + gap 4px
+          // melebihi tinggi container, keduanya menyusut 2px, dan garis bawah
+          // baris judul berhenti di H/2-2.
+          <div className="flex h-full w-full flex-col gap-1">
+            <div className="headers-cell h-[50%] w-full">
+              <p className="w-full text-center text-sm font-normal">No.</p>
             </div>
 
-            <div
-              className="flex h-[50%] w-full cursor-pointer items-center justify-center"
-              onClick={() => {
-                setFilters({
-                  ...filters,
-                  search: '',
-                  filters: filterBookingOrderanMuatan
-                }),
-                  setInputValue('');
-                setTimeout(() => {
-                  gridRef?.current?.selectCell({ rowIdx: 0, idx: 1 });
-                }, 0);
-              }}
-            >
-              <FaTimes className="bg-red-500 text-white" />
+            <div className={`h-[50%] w-[calc(100%+2px)] ${NOMOR_CELL_BOX}`}>
+              <div className="flex justify-center">
+                <Checkbox
+                  checked={isAllSelected}
+                  onCheckedChange={() => handleSelectAll()}
+                  id="header-checkbox"
+                />
+              </div>
+              <div
+                className="flex cursor-pointer items-center justify-center"
+                onClick={() => handleClearAllFilters()}
+              >
+                <FaTimes className="bg-red-500 text-white" />
+              </div>
             </div>
           </div>
         ),
         renderCell: (props: any) => {
-          // Nomor ABSOLUT lintas window, bukan index di dalam `rows`: window
-          // hanya memuat 5 halaman, jadi index lokal akan mengulang dari 1
-          // setiap kali window bergeser.
-          const localIndex = rows.findIndex((row) => row.id === props.row.id);
+          // Nomor ABSOLUT, bukan index dalam window.
+          const rowId = props.row.id;
+          const localIndex = rows.findIndex((row) => row.id === rowId);
           const absoluteNumber =
             localIndex === -1
               ? '—'
               : (currentMinPage - 1) * filters.limit + localIndex + 1;
           return (
-            <div className="flex h-full w-full cursor-pointer items-center justify-center text-sm">
-              {absoluteNumber}
+            <div
+              className={`-ml-[5px] h-full w-[calc(100%+9px)] cursor-pointer ${NOMOR_CELL_BOX}`}
+            >
+              <div className="flex justify-center">
+                <Checkbox
+                  checked={checkedRows.has(rowId)}
+                  onCheckedChange={() => handleRowSelect(rowId)}
+                  id={`row-checkbox-${rowId}`}
+                />
+              </div>
+              <div className="flex justify-center text-sm">
+                {absoluteNumber}
+              </div>
             </div>
           );
         }
-      },
-      {
-        key: 'select',
-        name: '',
-        width: 50,
-        headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-            <div className="headers-cell h-[50%]"></div>
-            <div className="flex h-[50%] w-full items-center justify-center">
-              <Checkbox
-                checked={isAllSelected}
-                onCheckedChange={() => handleSelectAll()}
-                id="header-checkbox"
-                className="mb-2"
-              />
-            </div>
-          </div>
-        ),
-        renderCell: ({ row }: { row: BookingOrderanMuatan }) => (
-          <div className="flex h-full items-center justify-center">
-            <Checkbox
-              checked={checkedRows.has(row.id)}
-              onCheckedChange={() => handleRowSelect(row.id)}
-              id={`row-checkbox-${row.id}`}
-            />
-          </div>
-        )
       },
       {
         key: 'nobukti',
