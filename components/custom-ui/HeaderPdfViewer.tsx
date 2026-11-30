@@ -78,31 +78,13 @@ export const HeaderPdfViewer = (
   const hasTextMode = Boolean(textMode?.available);
 
   /**
-   * Buka designer template text-mode.
+   * Buka designer template text-mode untuk laporan yang sedang tampil.
    *
-   * Kalau modulnya BELUM punya `<nama>TEXT.mrt`, designer terbuka dengan isi
-   * template grafisnya sebagai titik awal — dan sekali Ctrl+S ditekan, modul
-   * itu resmi punya text mode. Di modul yang bukan master-detail itu bukan
-   * yang diinginkan siapa pun, jadi ditahan dengan konfirmasi dulu.
+   * Tidak ada konfirmasi: membuka designer tidak mengubah apa pun. Template di
+   * folder `reports` baru tersentuh kalau user menyimpan sendiri (Ctrl+S /
+   * tombol Save); autosave Stimulsoft mendarat di draft sementara.
    */
-  const bukaDesigner = async () => {
-    if (!hasTextMode) {
-      try {
-        await alert({
-          title:
-            'Modul ini belum ada MRT Text Mode & Designer ini untuk cetakan ' +
-            'Text Mode Master Detail, apakah anda yakin ingin lanjut ?, ' +
-            'jangan lanjut jika Modul ini bukan Master Detail',
-          variant: 'danger',
-          submitText: 'Lanjut',
-          cancelText: 'Batal',
-          catchOnCancel: true
-        });
-      } catch {
-        return;
-      }
-    }
-
+  const bukaDesigner = () => {
     window.open(
       `/reports/designer?job=${encodeURIComponent(jobId!)}`,
       '_blank'
@@ -699,7 +681,7 @@ export const HeaderPdfViewer = (
 
                   {bisaDesigner ? (
                     <button
-                      onClick={() => void bukaDesigner()}
+                      onClick={bukaDesigner}
                       title="Desain template text mode dari laporan ini"
                       className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-slate-600 px-2 py-0.5 text-white transition-colors hover:bg-slate-700 lg:gap-2 lg:px-3 lg:py-1"
                     >

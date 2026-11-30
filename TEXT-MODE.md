@@ -101,6 +101,15 @@ Alurnya:
    ada, dibuka dari template grafisnya sebagai titik awal.
 4. **Ctrl+S** → tersimpan sebagai `<nama>TEXT.mrt` di backend. Template grafis
    tidak pernah tertimpa, dan tidak ada `.mrt` yang perlu di-rename.
+
+   **Membuka designer tidak mengubah apa pun.** Stimulsoft punya timer autosave
+   yang menembak `onSaveReport` sendiri tiap beberapa menit; itu diarahkan ke
+   DRAFT di folder sementara backend (`tmp/designer-drafts/`), bukan ke
+   template yang dipakai mencetak. Hanya simpanan yang user minta sendiri
+   (Ctrl+S / tombol Save) yang naik jadi template, dan saat itu draft-nya
+   dibuang. Kalau designer dibuka lagi dan draft-nya masih ada, draft itu yang
+   dimuat — dengan catatan di status bar bahwa yang dipakai mencetak masih
+   template lama.
 5. Cetak ulang → tab Text Mode muncul.
 
 Detail yang menopangnya:

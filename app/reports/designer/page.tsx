@@ -147,17 +147,27 @@ const ReportDesigner = () => {
 
   refreshRef.current = () => void refreshPreview();
 
-  /** Simpan isi designer ke public/reports lewat /api/report-template. */
+  /**
+   * Simpan isi designer lewat backend.
+   *
+   * `draft` = simpanan sementara (autosave Stimulsoft): mendarat di folder
+   * sementara backend, TIDAK menyentuh template yang dipakai mencetak. Template
+   * sungguhan hanya berubah kalau user menyimpan sendiri.
+   */
   const saveTemplate = useCallback(
-    async (name: string, json: string) => {
+    async (name: string, json: string, draft = false) => {
       setBusy(true);
-      setStatus(`Menyimpan ${name}…`);
+      setStatus(draft ? 'Menyimpan draft…' : `Menyimpan ${name}…`);
       try {
-        await saveReportTemplateFn(name, json);
-        setStatus(`${name} tersimpan.`);
+        await saveReportTemplateFn(name, json, draft);
+        setStatus(
+          draft
+            ? 'Draft tersimpan — belum dipakai mencetak, tekan Ctrl+S untuk menyimpannya.'
+            : `${name} tersimpan.`
+        );
         // Template berubah -> pratinjaunya ikut disegarkan supaya yang terlihat
         // selalu versi yang baru disimpan.
-        void refreshPreview();
+        if (!draft) void refreshPreview();
       } catch (e: any) {
         setStatus(
           `Gagal menyimpan: ${e?.response?.data?.message ?? e?.message ?? e}`
@@ -202,10 +212,14 @@ const ReportDesigner = () => {
         // dengan isi template grafis sebagai titik awal.
         let tpl: ReportTemplate = await getReportTemplateFn(namaText);
         const adaMrt = tpl.exists;
+        const draft = tpl.draft;
         if (!adaMrt && namaDasar) tpl = await getReportTemplateFn(namaDasar);
         if (dibatalkan) return;
 
-        if (tpl.content) report.load(tpl.content);
+        // Draft (hasil autosave sesi sebelumnya) didahulukan: itu pekerjaan
+        // terakhir user, dan memang belum pernah naik jadi template.
+        const isi = draft?.content ?? tpl.content;
+        if (isi) report.load(isi);
         setelanRef.current = tpl.textModeDefaults;
 
         if (tpl.converterVersion !== MRT_CONVERTER_VERSION) {
@@ -253,9 +267,19 @@ const ReportDesigner = () => {
         // `LaporanKasGantung.mrt` lalu Ctrl+S menghasilkan
         // `LaporanKasGantungTEXT.mrt` — template grafisnya tidak pernah
         // tertimpa, dan tidak ada yang perlu di-rename.
+        //
+        // Autosave Stimulsoft (timer internal, args.autoSave = true) TIDAK
+        // boleh menyentuh template yang dipakai mencetak — tanpa pemisahan ini
+        // laporan ikut berubah walau user cuma membuka designer dan menggeser
+        // sesuatu. Autosave mendarat di draft; hanya simpanan yang user minta
+        // sendiri yang naik jadi template.
         designer.onSaveReport = (args: any) => {
           args.preventDefault = true;
-          void saveTemplate(namaText, args.report.saveToJsonString());
+          void saveTemplate(
+            namaText,
+            args.report.saveToJsonString(),
+            Boolean(args?.autoSave)
+          );
         };
         designer.renderHtml('designer-host');
 
@@ -265,7 +289,13 @@ const ReportDesigner = () => {
         // pun.
         refreshRef.current();
 
-        if (!adaMrt) {
+        if (draft) {
+          const waktu = new Date(draft.savedAt).toLocaleString('id-ID');
+          setNotice(
+            `Melanjutkan draft ${waktu} yang belum disimpan. Yang dipakai ` +
+              'mencetak masih template lama — tekan Ctrl+S untuk menggantinya.'
+          );
+        } else if (!adaMrt) {
           setNotice(
             `${namaText} belum ada${
               namaDasar ? ` — dibuka dari ${namaDasar}` : ''
