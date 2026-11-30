@@ -517,3 +517,11 @@ export const generateJenissealExportFn = async (
   const response = await api2.post('/jenisseal/export', payload);
   return response.data;
 };
+
+/** Cetak Laporan Trado di background — lihat generateAlatbayarReportFn. */
+export const generateTradoReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/trado/report', payload);
+  return response.data;
+};
