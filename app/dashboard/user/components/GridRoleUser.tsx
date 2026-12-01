@@ -50,7 +50,7 @@ const GridRoleUser = () => {
     data: userrole,
     isLoading: isLoadingUserRole,
     refetch
-  } = useGetUserRole(roleUserDetail?.id ?? 0);
+  } = useGetUserRole(roleUserDetail?.id ?? '');
   const dispatch = useDispatch();
   const [columnsOrder, setColumnsOrder] = useState<readonly number[]>([]);
   const [columnsWidth, setColumnsWidth] = useState<{ [key: string]: number }>(
@@ -77,13 +77,42 @@ const GridRoleUser = () => {
     resolver: zodResolver(userRoleSchema),
     mode: 'onSubmit',
     defaultValues: {
-      userId: 0,
+      userId: '',
       username: '',
       roleIds: []
     }
   });
   const columns = useMemo((): Column<Row>[] => {
     return [
+      {
+        key: 'nomor',
+        name: 'NO',
+        width: 50,
+        headerCellClass: 'column-headers',
+        renderHeaderCell: () => (
+          <div
+            title="NO."
+            className="flex h-full w-full cursor-pointer flex-col justify-center px-2"
+            onContextMenu={(event) => setContextMenu(handleContextMenu(event))}
+          >
+            <p className="text-center text-sm font-normal">No.</p>
+          </div>
+        ),
+        renderCell: (props: any) => {
+          // Grid ini tidak berjendela: seluruh role milik satu user dimuat
+          // sekaligus, jadi nomornya cukup index di `rows`.
+          const index = rows.findIndex((r) => r.id === props.row.id);
+          const nomor = index === -1 ? '—' : index + 1;
+          return (
+            <div
+              title={String(nomor)}
+              className="flex h-full w-full items-center justify-center text-sm"
+            >
+              {nomor}
+            </div>
+          );
+        }
+      },
       {
         key: 'rolename',
         headerCellClass: 'column-headers',
@@ -93,6 +122,7 @@ const GridRoleUser = () => {
         width: 150,
         renderHeaderCell: (column: any) => (
           <div
+            title="NAMA ROLE"
             className="flex h-full w-full cursor-pointer flex-col justify-center px-2"
             onContextMenu={(event) => setContextMenu(handleContextMenu(event))}
           >
@@ -101,7 +131,10 @@ const GridRoleUser = () => {
         ),
         renderCell: (props: any) => {
           return (
-            <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
+            <div
+              title={props.row.rolename ?? ''}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
               <p className="text-sm font-normal">{props.row.rolename}</p>
             </div>
           );
@@ -116,6 +149,7 @@ const GridRoleUser = () => {
         name: 'Modified By',
         renderHeaderCell: (column: any) => (
           <div
+            title="MODIFIED BY"
             className="flex h-full w-full cursor-pointer flex-col justify-center px-2"
             onContextMenu={(event) => setContextMenu(handleContextMenu(event))}
           >
@@ -124,7 +158,10 @@ const GridRoleUser = () => {
         ),
         renderCell: (props: any) => {
           return (
-            <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
+            <div
+              title={props.row.modifiedby ?? ''}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
               <p className="text-sm font-normal">{props.row.modifiedby}</p>
             </div>
           );
@@ -139,6 +176,7 @@ const GridRoleUser = () => {
         name: 'Created At',
         renderHeaderCell: (column: any) => (
           <div
+            title="CREATED AT"
             className="flex h-full w-full cursor-pointer flex-col justify-center px-2"
             onContextMenu={(event) => setContextMenu(handleContextMenu(event))}
           >
@@ -147,7 +185,10 @@ const GridRoleUser = () => {
         ),
         renderCell: (props: any) => {
           return (
-            <div className="m-0 flex h-full w-full cursor-pointer items-center p-0 text-sm">
+            <div
+              title={formatDateTime(props.row.created_at) ?? ''}
+              className="m-0 flex h-full w-full cursor-pointer items-center p-0 text-sm"
+            >
               {formatDateTime(props.row.created_at) === null
                 ? '0'
                 : formatDateTime(props.row.created_at)}
@@ -164,6 +205,7 @@ const GridRoleUser = () => {
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
           <div
+            title="UPDATED AT"
             className="flex h-full w-full cursor-pointer flex-col justify-center px-2"
             onContextMenu={(event) => setContextMenu(handleContextMenu(event))}
           >
@@ -172,7 +214,10 @@ const GridRoleUser = () => {
         ),
         renderCell: (props: any) => {
           return (
-            <div className="m-0 flex h-full w-full cursor-pointer items-center p-0 text-sm">
+            <div
+              title={formatDateTime(props.row.updated_at) ?? ''}
+              className="m-0 flex h-full w-full cursor-pointer items-center p-0 text-sm"
+            >
               {formatDateTime(props.row.updated_at) === null
                 ? '0'
                 : formatDateTime(props.row.updated_at)}
@@ -250,7 +295,7 @@ const GridRoleUser = () => {
     if (selectedRow !== null) {
       const rowData = rows[selectedRow];
 
-      forms.setValue('userId', Number(roleUserDetail?.id));
+      forms.setValue('userId', String(roleUserDetail?.id ?? ''));
       forms.setValue('username', roleUserDetail?.username as unknown as string);
     }
     setPopOver(true);

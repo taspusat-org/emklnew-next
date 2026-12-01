@@ -81,7 +81,8 @@ const FormUserAcl = ({
 
   const userAclDetail = useSelector((state: RootState) => state.user.value);
   const { data: useracl, isLoading: isLoadingUserAcl } = useGetUserAcl(
-    userAclDetail?.id ?? 0 // Gunakan default 0 jika id undefined
+    // id user adalah UUID teks; 0 bikin pencocokan meleset.
+    userAclDetail?.id ?? ''
   );
 
   const [currentPage, setCurrentPage] = useState(1);
