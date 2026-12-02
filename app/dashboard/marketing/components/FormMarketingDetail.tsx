@@ -24,6 +24,7 @@ import FormLabel, {
   FormMessage
 } from '@/components/ui/form';
 import { EmptyRowsRenderer } from '@/components/EmptyRows';
+import { useShiftHorizontalScroll } from '@/hooks/use-shift-horizontal-scroll';
 
 const FormMarketingDetail = ({
   forms,
@@ -35,6 +36,10 @@ const FormMarketingDetail = ({
   const dispatch = useDispatch();
   const { theme, resolvedTheme } = useTheme();
   const isDark = theme === 'dark' || resolvedTheme === 'dark';
+  // Shift + scroll = geser horizontal. Grid ini lebih lebar dari modal dan
+  // react-remove-scroll bawaan Radix Dialog membatalkan wheel-nya.
+  useShiftHorizontalScroll();
+
   const [dataGridKey, setDataGridKey] = useState(0);
   const [editingRowId, setEditingRowId] = useState<number | null>(null); // Menyimpan ID baris yang sedang diedit
   const [checkedRows, setCheckedRows] = useState<Set<string>>(new Set());
@@ -89,7 +94,24 @@ const FormMarketingDetail = ({
   };
 
   const deleteRow = (index: number) => {
-    setRows(rows.filter((_, i) => i !== index));
+    setRows((prevRows) => {
+      const remaining = prevRows.filter((_, i) => i !== index);
+      if (remaining.some((row) => row.id !== 'add_row')) return remaining;
+
+      // detail tidak boleh kosong, sisakan 1 baris default
+      return [
+        {
+          id: 0,
+          nominalawal: '',
+          nominalakhir: '',
+          persentase: '',
+          statusaktif: 0,
+          statusaktif_nama: '',
+          isNew: true
+        },
+        ...remaining
+      ];
+    });
   };
 
   const inputStopPropagation = (e: React.KeyboardEvent) => {
@@ -165,7 +187,8 @@ const FormMarketingDetail = ({
           }
 
           // Otherwise, render the delete button for rows with data
-          const rowIndex = rows.findIndex((row) => row.id === props.row.id);
+          // baris baru semua ber-id 0, jadi cari lewat referensi objek
+          const rowIndex = rows.indexOf(props.row);
           return (
             <div className="m-0 flex h-full w-full cursor-pointer items-center justify-center p-0 text-xs">
               <button
@@ -384,11 +407,7 @@ const FormMarketingDetail = ({
                       {...statusaktifLookup}
                       label={`STATUSAKTIF ${props.rowIdx}`} // Ensure you use row.id or rowIdx for unique labeling
                       lookupValue={(id) => {
-                        handleInputChange(
-                          props.rowIdx,
-                          'statusaktif',
-                          id
-                        ); // Use props.rowIdx to get the correct index
+                        handleInputChange(props.rowIdx, 'statusaktif', id); // Use props.rowIdx to get the correct index
                       }}
                       lookupNama={
                         props.row.statusaktif_nama

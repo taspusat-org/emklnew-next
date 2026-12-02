@@ -508,7 +508,8 @@ export const HeaderPdfViewer = (
                         type="button"
                         onClick={props.onClick}
                         disabled={props.isDisabled}
-                        className="flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-gray-200 sm:h-7 sm:w-7"
+                        aria-label="Previous page"
+                        className="flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:w-7"
                       >
                         <FaArrowUp className="text-xs text-gray-600 sm:text-sm" />
                       </button>
@@ -525,7 +526,8 @@ export const HeaderPdfViewer = (
                         type="button"
                         onClick={props.onClick}
                         disabled={props.isDisabled}
-                        className="flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-gray-200 sm:h-7 sm:w-7"
+                        aria-label="Next page"
+                        className="flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:w-7"
                       >
                         <FaArrowDown className="text-xs text-gray-600 sm:text-sm" />
                       </button>
@@ -554,6 +556,7 @@ export const HeaderPdfViewer = (
                     <button
                       type="button"
                       onClick={props.onClick}
+                      aria-label="Zoom out"
                       className="flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-gray-200 sm:h-7 sm:w-7"
                     >
                       <FaMinus className="text-xs text-gray-600 sm:text-sm" />
@@ -570,6 +573,7 @@ export const HeaderPdfViewer = (
                     <button
                       type="button"
                       onClick={props.onClick}
+                      aria-label="Zoom in"
                       className="flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-gray-200 sm:h-7 sm:w-7"
                     >
                       <FaPlus className="text-xs text-gray-600 sm:text-sm" />

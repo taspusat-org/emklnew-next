@@ -28,6 +28,7 @@ import InputCurrency from '@/components/custom-ui/InputCurrency';
 import { PenerimaanDetail } from '@/lib/types/penerimaan.type';
 import { useGetPenerimaanDetail } from '@/lib/server/usePenerimaan';
 import { useTheme } from 'next-themes';
+import { useShiftHorizontalScroll } from '@/hooks/use-shift-horizontal-scroll';
 const FormPenerimaan = ({
   popOver,
   setPopOver,
@@ -41,6 +42,10 @@ const FormPenerimaan = ({
 }: any) => {
   const { theme, resolvedTheme } = useTheme();
   const isDark = theme === 'dark' || resolvedTheme === 'dark';
+  // Shift + scroll = geser horizontal. Grid ini lebih lebar dari modal dan
+  // react-remove-scroll bawaan Radix Dialog membatalkan wheel-nya.
+  useShiftHorizontalScroll();
+
   const [selectedRow, setSelectedRow] = useState<number>(0);
   const [popOverTglSampai, setPopOverTglSampai] = useState<boolean>(false);
   const [editingRowId, setEditingRowId] = useState<number | null>(null); // Menyimpan ID baris yang sedang diedit
@@ -118,7 +123,23 @@ const FormPenerimaan = ({
     });
   };
   const deleteRow = (index: number) => {
-    setRows(rows.filter((_, i) => i !== index));
+    setRows((prevRows) => {
+      const remaining = prevRows.filter((_, i) => i !== index);
+      if (remaining.some((row) => row.id !== 'add_row')) return remaining;
+
+      // detail tidak boleh kosong, sisakan 1 baris default
+      return [
+        {
+          id: '0',
+          coa: '',
+          coa_text: '',
+          nominal: '',
+          keterangan: '',
+          isNew: true
+        },
+        ...remaining
+      ];
+    });
   };
   const inputStopPropagation = (e: React.KeyboardEvent) => {
     e.stopPropagation();

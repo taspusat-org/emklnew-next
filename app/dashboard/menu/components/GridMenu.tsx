@@ -98,7 +98,10 @@ import {
   getMenuFn,
   reportMenuBySelectFn
 } from '@/lib/apis/menu.api';
-import { generateMenuExportFn } from '@/lib/apis/report.api';
+import {
+  generateMenuExportFn,
+  generateMenuReportFn
+} from '@/lib/apis/report.api';
 import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
 import { syncAcosFn } from '@/lib/apis/acos.api';
 import { useReportProgress } from '@/components/custom-ui/ReportProgressProvider';
@@ -147,6 +150,7 @@ const GridMenu = () => {
   const [selectedRow, setSelectedRow] = useState<number>(0);
   const [selectedCol, setSelectedCol] = useState<number>(0);
   const [isFirstLoad, setIsFirstLoad] = useState(true);
+  const { generateReport, generateExport } = useReportPdfContext();
 
   const [totalPages, setTotalPages] = useState(1);
   const [popOver, setPopOver] = useState<boolean>(false);
@@ -180,7 +184,6 @@ const GridMenu = () => {
   const suppressScrollRef = useRef(false);
   const isPageTransitionRef = useRef(false);
   const { start } = useReportProgress();
-  const { generateExport } = useReportPdfContext();
 
   const lastScrollTopRef = useRef<number>(0);
   const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -294,7 +297,6 @@ const GridMenu = () => {
       icon: '',
       parentId: '',
       parent_nama: '',
-      isActive: 1,
       statusaktif: '',
       statusaktif_nama: ''
     }
@@ -372,18 +374,7 @@ const GridMenu = () => {
               </div>
               <div
                 className="flex cursor-pointer items-center justify-center"
-                onClick={() => {
-                  discardPendingFilterUpdates();
-                  setFilters({
-                    ...filters,
-                    search: '',
-                    filters: { ...EMPTY_FILTERS }
-                  }),
-                    setInputValue('');
-                  setTimeout(() => {
-                    gridRef?.current?.selectCell({ rowIdx: 0, idx: 1 });
-                  }, 0);
-                }}
+                onClick={() => handleClearAllFilters()}
               >
                 <FaTimes className="bg-red-500 text-white" />
               </div>
@@ -909,8 +900,37 @@ const GridMenu = () => {
     setIsAllSelected(false);
     setRows([]);
     setCurrentPage(1);
+    setSelectedRow(0);
     resetBufferingCache();
   }, []);
+  // Tombol silang di header kolom NO: kosongkan SEMUA filter kolom + search
+  // global dan kembalikan grid ke keadaan awal load (window bulk 5 halaman,
+  // baris pertama terpilih). Wajib ikut resetBufferingCache/setRows/
+  // setCurrentPage: kalau hanya setFilters, shouldBulkFetch tetap false -> hanya
+  // 1 halaman (1-50) yang di-fetch, halaman 2-5 di cache masih berisi data
+  // hasil filter lama, dan tampilan filter (mis. opsi status) sudah kembali ALL
+  // padahal datanya belum.
+  const handleClearAllFilters = () => {
+    cancelPreviousRequest(abortControllerRef);
+    discardPendingFilterUpdates();
+    activeFilterInputRef.current = null;
+    pendingSelectIdxRef.current = 1;
+    setFilters((prev) => ({
+      ...prev,
+      search: '',
+      page: 1,
+      filters: { ...EMPTY_FILTERS }
+    }));
+    setInputValue('');
+    setCheckedRows(new Set());
+    setIsAllSelected(false);
+    setRows([]);
+    setCurrentPage(1);
+    setSelectedRow(0);
+    selectedRowRef.current = 0;
+    setFetchedPages(new Set([1]));
+    resetBufferingCache();
+  };
 
   const { clearError } = useFormError();
 
@@ -1574,7 +1594,6 @@ const GridMenu = () => {
       icon: '',
       parentId: '',
       parent_nama: '',
-      isActive: 1,
       statusaktif: aktif.id,
       statusaktif_nama: aktif.text
     });
@@ -1820,6 +1839,8 @@ const GridMenu = () => {
   const handleEdit = () => {
     if (selectedRow !== null) {
       const rowData = rows[selectedRow];
+      dispatch(setClearLookup(false));
+      fillFormFromRow(rows[selectedRow]);
       setPopOver(true);
       setMode('edit');
     }
@@ -1827,144 +1848,51 @@ const GridMenu = () => {
   const handleDelete = () => {
     if (selectedRow !== null) {
       setMode('delete');
+      dispatch(setClearLookup(false));
+      fillFormFromRow(rows[selectedRow]);
       setPopOver(true);
     }
   };
   const handleView = () => {
     if (selectedRow !== null) {
       setMode('view');
+      dispatch(setClearLookup(false));
+      fillFormFromRow(rows[selectedRow]);
       setPopOver(true);
     }
   };
 
-  // Baris tambahan yang dipakai header template .mrt.
-  const withReportHeader = (data: any[]) => {
-    const now = new Date();
-    const pad = (n: any) => n.toString().padStart(2, '0');
-    const tglcetak = `${pad(now.getDate())}-${pad(
-      now.getMonth() + 1
-    )}-${now.getFullYear()} ${pad(now.getHours())}:${pad(
-      now.getMinutes()
-    )}:${pad(now.getSeconds())}`;
+  const handleExportExcel = async () => {
+    const { page, limit, ...filtersWithoutLimit } = filters;
 
-    return data.map((row: any) => ({
-      ...row,
-      judullaporan: 'Laporan Menu',
-      usercetak: user.username,
-      tglcetak,
-      judul: 'PT.TRANSPORINDO AGUNG SEJAHTERA'
-    }));
+    await generateExport({
+      label: 'Export Emkl',
+      payload: {
+        search: filtersWithoutLimit.search,
+        filters: filtersWithoutLimit.filters,
+        sortBy: filtersWithoutLimit.sortBy,
+        sortDirection: filtersWithoutLimit.sortDirection
+      },
+      apiFn: generateMenuExportFn
+    });
   };
-
-  // Render PDF di browser lewat Stimulsoft, sama seperti alat bayar: progres
-  // dilaporkan ke ReportProgressProvider (job) dan hasilnya dibuka di tab
-  // /reports/menu lewat sessionStorage.
-  const renderReportPdf = async (reportRows: any[], job: any) => {
-    job.rendering();
-    await loadStimulsoftScript();
-    const Stimulsoft = (window as any).Stimulsoft;
-    Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-      '/fonts/tahoma.ttf',
-      'Tahoma'
-    );
-
-    Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-      '/fonts/tahomabd.ttf',
-      'Tahoma'
-    );
-    Stimulsoft.Base.StiLicense.Key =
-      '6vJhGtLLLz2GNviWmUTrhSqnOItdDwjBylQzQcAOiHksEid1Z5nN/hHQewjPL/4/AvyNDbkXgG4Am2U6dyA8Ksinqp' +
-      '6agGqoHp+1KM7oJE6CKQoPaV4cFbxKeYmKyyqjF1F1hZPDg4RXFcnEaYAPj/QLdRHR5ScQUcgxpDkBVw8XpueaSFBs' +
-      'JVQs/daqfpFiipF1qfM9mtX96dlxid+K/2bKp+e5f5hJ8s2CZvvZYXJAGoeRd6iZfota7blbsgoLTeY/sMtPR2yutv' +
-      'gE9TafuTEhj0aszGipI9PgH+A/i5GfSPAQel9kPQaIQiLw4fNblFZTXvcrTUjxsx0oyGYhXslAAogi3PILS/DpymQQ' +
-      '0XskLbikFsk1hxoN5w9X+tq8WR6+T9giI03Wiqey+h8LNz6K35P2NJQ3WLn71mqOEb9YEUoKDReTzMLCA1yJoKia6Y' +
-      'JuDgUf1qamN7rRICPVd0wQpinqLYjPpgNPiVqrkGW0CQPZ2SE2tN4uFRIWw45/IITQl0v9ClCkO/gwUtwtuugegrqs' +
-      'e0EZ5j2V4a1XDmVuJaS33pAVLoUgK0M8RG72';
-
-    const report = new Stimulsoft.Report.StiReport();
-    const dataSet = new Stimulsoft.System.Data.DataSet('Data');
-    report.loadFile('/reports/LaporanMenu.mrt');
-    report.dictionary.dataSources.clear();
-    dataSet.readJson({ data: reportRows });
-    report.regData(dataSet.dataSetName, '', dataSet);
-    report.dictionary.synchronize();
-
-    await new Promise<void>((resolve, reject) => {
-      report.renderAsync(() => {
-        job.exporting();
-        report.exportDocumentAsync((pdfData: any) => {
-          try {
-            const blob = new Blob([new Uint8Array(pdfData)], {
-              type: 'application/pdf'
-            });
-            sessionStorage.setItem('pdfUrl', URL.createObjectURL(blob));
-            job.finish(() => window.open('/reports/menu', '_blank'));
-            resolve();
-          } catch (err) {
-            reject(err);
-          }
-        }, Stimulsoft.Report.StiExportFormat.Pdf);
-      });
+  const handleReport = async () => {
+    await generateReport({
+      label: 'Menu',
+      payload: {
+        mrtName: 'LaporanMenu.mrt',
+        search: filters.search,
+        filters: filters.filters,
+        sortBy: filters.sortBy,
+        sortDirection: filters.sortDirection,
+        judullaporan: 'Laporan Menu'
+      },
+      apiFn: generateMenuReportFn,
+      // Tombol Export di viewer memakai filter grid yang sama.
+      onExport: () => handleExportExcel()
     });
   };
 
-  const handleReport = async () => {
-    const job = start('Menu', 'pdf');
-
-    try {
-      job.fetching();
-      const { page, limit, ...filtersWithoutLimit } = filters;
-      // limit: 0 = tanpa paging (ambil semua baris yang lolos filter). Tanpa
-      // ini backend memakai default FindAllSchema (limit 10) sehingga laporan
-      // hanya berisi 10 baris pertama.
-      const response = await getMenuFn({ ...filtersWithoutLimit, limit: 0 });
-
-      // Filter disimpan supaya tombol Export di viewer memakai filter yang
-      // sama dengan laporan yang sedang dibuka.
-      sessionStorage.setItem(
-        'filtersWithoutLimit',
-        JSON.stringify({ ...filtersWithoutLimit, limit: 0 })
-      );
-
-      await renderReportPdf(withReportHeader(response.data), job);
-    } catch (err) {
-      job.fail('Gagal membuat laporan PDF');
-      console.error('[handleReport PDF]', err);
-    }
-  };
-
-  const handleReportBySelect = async () => {
-    if (checkedRows.size === 0) {
-      alert({
-        title: 'PILIH DATA YANG INGIN DI CETAK!',
-        variant: 'danger',
-        submitText: 'OK'
-      });
-      return;
-    }
-
-    const job = start('Menu', 'pdf');
-    try {
-      job.fetching();
-      const jsonCheckedRows = Array.from(checkedRows).map((id) => ({ id }));
-      const response = await reportMenuBySelectFn(jsonCheckedRows);
-
-      sessionStorage.setItem('filtersWithoutLimit', JSON.stringify({}));
-
-      await renderReportPdf(withReportHeader(response ?? []), job);
-    } catch (err) {
-      job.fail('Gagal membuat laporan PDF');
-      console.error('[handleReportBySelect PDF]', err);
-    }
-  };
-
-  /**
-   * Export Excel dijalankan di BACKEND (background job + socket), sama seperti
-   * alur cetak laporan. Frontend hanya mengirim filter yang sedang aktif di
-   * grid — filter kolom, search global, dan sort — lalu progresnya muncul di
-   * toast. Setelah selesai, toast menampilkan tombol Download untuk menyimpan
-   * file xlsx-nya.
-   */
   const handleExport = async () => {
     const { page, limit, ...filtersWithoutLimit } = filters;
 
@@ -2561,23 +2489,31 @@ const GridMenu = () => {
     }
   }, [isTransitioning, isFetching]);
 
+  // Isi form dari baris terpilih. Dipanggil SINKRON sebelum modal dibuka (bukan
+  // hanya lewat effect): LookUp membaca `lookupNama` (forms.getValues) saat
+  // mount, sedangkan effect baru jalan SETELAH commit dan forms.setValue tidak
+  // memicu re-render. Setelah Add, mode tetap 'add' sehingga effect melewati
+  // pengisian -> Edit langsung sesudah Add membuka LookUp dengan teks kosong.
+  const fillFormFromRow = (rowData?: IMenu) => {
+    if (!rowData) return;
+    forms.setValue('id', rowData?.id ?? '');
+    forms.setValue('title', rowData?.title);
+    forms.setValue('icon', rowData?.icon ?? '');
+
+    // aco_id / parentId = varchar UUID, jangan dikonversi ke number.
+    forms.setValue('aco_id', String(rowData?.aco_id ?? ''));
+    forms.setValue('acos_nama', rowData?.acos_nama ?? '');
+
+    forms.setValue('parentId', String(rowData?.parentId ?? ''));
+    forms.setValue('parent_nama', rowData?.parent_nama ?? '');
+
+    forms.setValue('statusaktif', String(rowData?.statusaktif ?? ''));
+    forms.setValue('statusaktif_nama', rowData?.text ?? '');
+  };
+
   useEffect(() => {
-    const rowData = rows[selectedRow];
     if (selectedRow !== null && rows.length > 0 && mode !== 'add') {
-      forms.setValue('id', rowData?.id ?? '');
-      forms.setValue('title', rowData?.title);
-      forms.setValue('icon', rowData?.icon ?? '');
-      forms.setValue('isActive', Number(rowData?.isActive ?? 1));
-
-      // aco_id / parentId = varchar UUID, jangan dikonversi ke number.
-      forms.setValue('aco_id', String(rowData?.aco_id ?? ''));
-      forms.setValue('acos_nama', rowData?.acos_nama ?? '');
-
-      forms.setValue('parentId', String(rowData?.parentId ?? ''));
-      forms.setValue('parent_nama', rowData?.parent_nama ?? '');
-
-      forms.setValue('statusaktif', String(rowData?.statusaktif ?? ''));
-      forms.setValue('statusaktif_nama', rowData?.text ?? '');
+      fillFormFromRow(rows[selectedRow]);
     }
     // JANGAN forms.reset() saat mode 'add' di sini. Effect ini ikut ter-trigger
     // setiap kali `rows` di-update background fetch (bulk/prefetch) selama modal
@@ -2771,11 +2707,6 @@ const GridMenu = () => {
                   {
                     label: 'REPORT ALL',
                     onClick: () => handleReport(),
-                    className: 'bg-cyan-500 hover:bg-cyan-700'
-                  },
-                  {
-                    label: 'REPORT BY SELECT',
-                    onClick: () => handleReportBySelect(),
                     className: 'bg-cyan-500 hover:bg-cyan-700'
                   }
                 ]

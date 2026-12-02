@@ -35,6 +35,7 @@ import { setSelectedBiayaEmklNama } from '@/lib/store/filterSlice/filterSlice';
 import { BIAYAEMKLDEFAULT } from '@/constants/biayaheader';
 import LookUpModalBiayaExtra from '@/components/custom-ui/LookupModalBiayaExtra';
 import { useGetBiayaMuatanDetail } from '@/lib/server/useBiayaHeader';
+import { useShiftHorizontalScroll } from '@/hooks/use-shift-horizontal-scroll';
 
 const FormBiayaLainLainDetailMuatan = ({
   popOver,
@@ -48,6 +49,10 @@ const FormBiayaLainLainDetailMuatan = ({
 }: any) => {
   const { theme, resolvedTheme } = useTheme();
   const isDark = theme === 'dark' || resolvedTheme === 'dark';
+  // Shift + scroll = geser horizontal. Grid ini lebih lebar dari modal dan
+  // react-remove-scroll bawaan Radix Dialog membatalkan wheel-nya.
+  useShiftHorizontalScroll();
+
   const [dataGridKey, setDataGridKey] = useState(0);
   const [editingRowId, setEditingRowId] = useState(0); // Menyimpan ID baris yang sedang diedit
   const [editableValues, setEditableValues] = useState<Map<number, string>>(
@@ -147,7 +152,35 @@ const FormBiayaLainLainDetailMuatan = ({
   };
 
   const deleteRow = (index: number) => {
-    setRows(rows.filter((_: any, i: any) => i !== index));
+    setRows((prevRows: any[]) => {
+      const remaining = prevRows.filter((_, i) => i !== index);
+      if (remaining.some((row) => row.id !== 'add_row')) return remaining;
+
+      // detail tidak boleh kosong, sisakan 1 baris default
+      return [
+        {
+          id: 0,
+          biaya_id: 0,
+          nobukti: '',
+          orderanmuatan_id: 0,
+          orderanmuatan_nobukti: '',
+          tgljob: '',
+          nocontainer: '',
+          noseal: '',
+          lokasistuffing_nama: '',
+          shipper_nama: '',
+          container_nama: '',
+          estimasi: '',
+          nominal: '',
+          keterangan: '',
+          biayaextra_id: 0,
+          biayaextra_nobukti: '',
+          biayaextra_nobuktijson: '',
+          isNew: true
+        },
+        ...remaining
+      ];
+    });
   };
 
   const inputStopPropagation = (e: React.KeyboardEvent) => {
@@ -303,11 +336,7 @@ const FormBiayaLainLainDetailMuatan = ({
                       label={`ORDERAN_${props.rowIdx}_LOOKUP`} // Ensure you use row.id or rowIdx for unique labeling
                       endpoint={endpoint}
                       lookupValue={(id) => {
-                        handleInputChange(
-                          props.rowIdx,
-                          'orderanmuatan_id',
-                          id
-                        ); // Use props.rowIdx to get the correct index
+                        handleInputChange(props.rowIdx, 'orderanmuatan_id', id); // Use props.rowIdx to get the correct index
                       }}
                       onSelectRow={(val) => {
                         handleInputChange(
@@ -779,11 +808,7 @@ const FormBiayaLainLainDetailMuatan = ({
                           : false
                       }
                       lookupValue={(id) => {
-                        handleInputChange(
-                          props.rowIdx,
-                          'biayaextra_id',
-                          id
-                        ); // Use props.rowIdx to get the correct index
+                        handleInputChange(props.rowIdx, 'biayaextra_id', id); // Use props.rowIdx to get the correct index
                       }}
                       onSelectRow={(val) =>
                         handleInputChange(

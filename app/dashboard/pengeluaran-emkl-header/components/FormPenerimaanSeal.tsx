@@ -37,12 +37,17 @@ import { Button } from '@/components/ui/button';
 import { useAlert } from '@/lib/store/client/useAlert';
 import { IoMdClose } from 'react-icons/io';
 import { useTheme } from 'next-themes';
+import { useShiftHorizontalScroll } from '@/hooks/use-shift-horizontal-scroll';
 
 const FormPenerimaanSeal = ({ forms, mode, popOver }: any) => {
   const { alert } = useAlert();
   const { theme, resolvedTheme } = useTheme();
   const isDark = theme === 'dark' || resolvedTheme === 'dark';
   const headerData = useSelector((state: RootState) => state.header.headerData);
+  // Shift + scroll = geser horizontal. Grid ini lebih lebar dari modal dan
+  // react-remove-scroll bawaan Radix Dialog membatalkan wheel-nya.
+  useShiftHorizontalScroll();
+
   const [rows, setRows] = useState<
     (
       | PengeluaranEmklDetail
@@ -124,7 +129,23 @@ const FormPenerimaanSeal = ({ forms, mode, popOver }: any) => {
   };
 
   const deleteRow = (index: number) => {
-    setRows(rows.filter((_, i) => i !== index));
+    setRows((prevRows) => {
+      const remaining = prevRows.filter((_, i) => i !== index);
+      if (remaining.some((row) => row.id !== 'add_row')) return remaining;
+
+      // detail tidak boleh kosong, sisakan 1 baris default
+      return [
+        {
+          id: 0,
+          nobukti: '',
+          nominal: '',
+          keterangan: '',
+          noseal: '',
+          isNew: true
+        },
+        ...remaining
+      ];
+    });
   };
 
   // Function to handle Entry Banyak submission
@@ -316,7 +337,8 @@ const FormPenerimaanSeal = ({ forms, mode, popOver }: any) => {
           }
 
           // Otherwise, render the delete button for rows with data
-          const rowIndex = rows.findIndex((row) => row.id === props.row.id);
+          // baris baru ber-id berbeda tapi bisa 0, jadi cari lewat referensi objek
+          const rowIndex = rows.indexOf(props.row);
           return (
             <div className="m-0 flex h-full w-full cursor-pointer items-center justify-center p-0 text-xs">
               <button
@@ -630,9 +652,7 @@ const FormPenerimaanSeal = ({ forms, mode, popOver }: any) => {
                       disabled={
                         mode === 'view' || mode === 'delete' || mode === 'edit'
                       }
-                      lookupValue={(id) =>
-                        forms.setValue('bank_id', id)
-                      }
+                      lookupValue={(id) => forms.setValue('bank_id', id)}
                       inputLookupValue={forms.getValues('bank_id')}
                       lookupNama={forms.getValues('bank_nama')}
                     />

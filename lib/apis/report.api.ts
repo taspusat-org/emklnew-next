@@ -1,7 +1,6 @@
 import { api2 } from '../utils/AxiosInstance';
 
 export interface ReportJobPayload {
-  /** Nama file template .mrt yang ada di folder `reports` milik backend. */
   mrtName: string;
   search?: string;
   filters?: Record<string, string | number | null>;
@@ -14,11 +13,6 @@ export interface ReportJobResponse {
   jobId: string;
 }
 
-/**
- * Meminta backend mencetak laporan Group Biaya Extra di background.
- * Balasannya hanya jobId — progres render datang lewat socket `/report`
- * (event `report:progress`), lalu PDF-nya diambil via downloadReportPdfFn.
- */
 export const generateGroupbiayaextraReportFn = async (
   payload: ReportJobPayload
 ): Promise<ReportJobResponse> => {
@@ -26,7 +20,6 @@ export const generateGroupbiayaextraReportFn = async (
   return response.data;
 };
 
-/** Cetak laporan Parameter di background — lihat generateGroupbiayaextraReportFn. */
 export const generateParameterReportFn = async (
   payload: ReportJobPayload
 ): Promise<ReportJobResponse> => {
@@ -34,7 +27,6 @@ export const generateParameterReportFn = async (
   return response.data;
 };
 
-/** Cetak laporan User di background — lihat generateGroupbiayaextraReportFn. */
 export const generateUserReportFn = async (
   payload: ReportJobPayload
 ): Promise<ReportJobResponse> => {
@@ -55,9 +47,7 @@ export const generateTypeAkuntansiReportFn = async (
   return response.data;
 };
 export interface BuktiJobPayload {
-  /** Nama file template .mrt yang ada di folder `reports` milik backend. */
   mrtName: string;
-  /** id baris yang dicetak. */
   id: string;
   judullaporan?: string;
 }
@@ -67,11 +57,6 @@ export const generateHutangReportFn = async (
   const response = await api2.post('/hutangheader/report', payload);
   return response.data;
 };
-/**
- * Cetak Harga trucking di background — alurnya sama dengan laporan daftar
- * (balas jobId, progres lewat socket `/report`), hanya datanya satu bukti
- * beserta rinciannya sesuai dua datasource di LaporanHutang.mrt.
- */
 export const generateHargatruckingReportFn = async (
   payload: BuktiJobPayload
 ): Promise<ReportJobResponse> => {
@@ -85,7 +70,6 @@ export const generateLabaRugiKalkulasiReportFn = async (
   return response.data;
 };
 
-/** Cetak bukti Pengeluaran di background — lihat generateHutangReportFn. */
 export const generatePengeluaranReportFn = async (
   payload: BuktiJobPayload
 ): Promise<ReportJobResponse> => {
@@ -93,11 +77,24 @@ export const generatePengeluaranReportFn = async (
   return response.data;
 };
 
-/** Cetak bukti Biaya Extra di background — lihat generateHutangReportFn. */
 export const generateBiayaExtraHeaderReportFn = async (
   payload: BuktiJobPayload
 ): Promise<ReportJobResponse> => {
   const response = await api2.post('/biayaextraheader/report', payload);
+  return response.data;
+};
+
+export const generateHariliburReportFn = async (
+  payload: BuktiJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/harilibur/report', payload);
+  return response.data;
+};
+
+export const generateTujuankapalReportFn = async (
+  payload: BuktiJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/tujuankapal/report', payload);
   return response.data;
 };
 
@@ -109,7 +106,54 @@ export interface ExportBuktiJobPayload {
   id: string;
 }
 
-/** Payload export Excel background — sama seperti report, tanpa template .mrt. */
+export interface ReportByIdJobPayload {
+  mrtName: string;
+  id: string | number;
+  judullaporan?: string;
+}
+
+export const generateShippingInstructionReportFn = async (
+  payload: ReportByIdJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/shippinginstruction/report', payload);
+  return response.data;
+};
+
+export const generateBookingOrderanReportFn = async (
+  payload: ReportByIdJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/bookingorderanheader/report', payload);
+  return response.data;
+};
+
+export const generatePanjarHeaderReportFn = async (
+  payload: ReportByIdJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/panjarheader/report', payload);
+  return response.data;
+};
+
+export const generateBlHeaderReportFn = async (
+  payload: ReportByIdJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/blheader/report', payload);
+  return response.data;
+};
+
+export const generateKapalReportFn = async (
+  payload: ReportByIdJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/kapal/report', payload);
+  return response.data;
+};
+
+export const generateJenissealReportFn = async (
+  payload: ReportByIdJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/jenisseal/report', payload);
+  return response.data;
+};
+
 export interface ExportJobPayload {
   search?: string;
   filters?: Record<string, string | number | null>;
@@ -121,6 +165,46 @@ export const generateAlatbayarExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {
   const response = await api2.post('/alatbayar/export', payload);
+  return response.data;
+};
+
+/** Export Excel Booking Orderan Muatan di background — lihat generateAlatbayarExportFn. */
+export const generateBookingOrderanExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/bookingorderanheader/export', payload);
+  return response.data;
+};
+
+/** Export Excel Daftar BL di background — lihat generateAlatbayarExportFn. */
+export const generateDaftarblExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/daftarbl/export', payload);
+  return response.data;
+};
+
+/** Export Excel Divisi di background — lihat generateAlatbayarExportFn. */
+export const generateDivisiExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/divisi/export', payload);
+  return response.data;
+};
+
+/** Export Excel Estimasi Biaya di background — lihat generateAlatbayarExportFn. */
+export const generateEstimasiBiayaExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/estimasibiayaheader/export', payload);
+  return response.data;
+};
+
+/** Export Excel Jenis Orderan di background — lihat generateAlatbayarExportFn. */
+export const generateJenisOrderanExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/jenisorderan/export', payload);
   return response.data;
 };
 
@@ -155,7 +239,6 @@ export const generateTypeAkuntansiExportFn = async (
   return response.data;
 };
 
-/** Export Excel Parameter di background — lihat generateAlatbayarExportFn. */
 export const generateParameterExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {
@@ -170,15 +253,6 @@ export const generateUserExportFn = async (
   return response.data;
 };
 
-/** Export Excel Menu di background — lihat generateAlatbayarExportFn. */
-export const generateMenuExportFn = async (
-  payload: ExportJobPayload
-): Promise<ReportJobResponse> => {
-  const response = await api2.post('/menu/export', payload);
-  return response.data;
-};
-
-/** Export Excel daftar Hutang di background — lihat generateAlatbayarExportFn. */
 export const generateHutangExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {
@@ -186,7 +260,6 @@ export const generateHutangExportFn = async (
   return response.data;
 };
 
-/** Export Excel daftar Pengeluaran di background — lihat generateAlatbayarExportFn. */
 export const generatePengeluaranExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {
@@ -194,7 +267,6 @@ export const generatePengeluaranExportFn = async (
   return response.data;
 };
 
-/** Export Excel daftar Biaya Extra di background — lihat generateAlatbayarExportFn. */
 export const generateBiayaExtraHeaderExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {
@@ -202,7 +274,6 @@ export const generateBiayaExtraHeaderExportFn = async (
   return response.data;
 };
 
-/** Export Excel Harga Trucking di background — lihat generateAlatbayarExportFn. */
 export const generateHargatruckingExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {
@@ -210,7 +281,6 @@ export const generateHargatruckingExportFn = async (
   return response.data;
 };
 
-/** Export Excel Asuransi di background — lihat generateAlatbayarExportFn. */
 export const generateAsuransiExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {
@@ -225,6 +295,27 @@ export const generateLabaRugiKalkulasiExportFn = async (
   return response.data;
 };
 
+export const generateShippingInstructionExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/shippinginstruction/export', payload);
+  return response.data;
+};
+
+export const generatePanjarHeaderExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/panjarheader/export', payload);
+  return response.data;
+};
+
+export const generateBlHeaderExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/blheader/export', payload);
+  return response.data;
+};
+
 export const generateBankExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {
@@ -236,18 +327,12 @@ export const PDF_MIME = 'application/pdf';
 export const EXCEL_MIME =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-/** Ambil nama file dari header Content-Disposition, mis. attachment; filename="a.xlsx". */
 const parseFilename = (disposition?: string): string | undefined => {
   if (!disposition) return undefined;
   const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
   return match?.[1] ? decodeURIComponent(match[1]) : undefined;
 };
 
-/**
- * Mengunduh hasil job. `downloadPath` diambil apa adanya dari event socket
- * (`/report/download/<jobId>`) supaya frontend tidak menebak-nebak URL-nya.
- * Nama file diambil dari header supaya konsisten dengan yang dibuat backend.
- */
 export const downloadReportFileFn = async (
   downloadPath: string,
   mimeType: string
@@ -343,5 +428,160 @@ export const generateKodePajakExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {
   const response = await api2.post('/kodepajak/export', payload);
+  return response.data;
+};
+
+export const generateHariliburExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/harilibur/export', payload);
+  return response.data;
+};
+
+export const generateTujuankapalExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/tujuankapal/export', payload);
+  return response.data;
+};
+
+/** Cetak laporan gandengan di background — lihat generateGroupbiayaextraReportFn. */
+export const generateGandenganReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/gandengan/report', payload);
+  return response.data;
+};
+
+/** Export Excel gandengan di background — lihat generateAlatbayarExportFn. */
+export const generateGandenganExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/gandengan/export', payload);
+  return response.data;
+};
+
+/** Cetak laporan Emkl di background — lihat generateGroupbiayaextraReportFn. */
+export const generateEmklReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/emkl/report', payload);
+  return response.data;
+};
+
+/** Export Excel Emkl di background — lihat generateAlatbayarExportFn. */
+export const generateEmklExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/emkl/export', payload);
+  return response.data;
+};
+
+/** Cetak laporan Pelayaran di background — lihat generateGroupbiayaextraReportFn. */
+export const generatePelayaranReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/pelayaran/report', payload);
+  return response.data;
+};
+
+/** Export Excel Pelayaran di background — lihat generateAlatbayarExportFn. */
+export const generatePelayaranExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/pelayaran/export', payload);
+  return response.data;
+};
+
+/** Cetak laporan Shipper  di background — lihat generateGroupbiayaextraReportFn. */
+export const generateShipperReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/shipper/report', payload);
+  return response.data;
+};
+
+/** Export Excel Shipper  di background — lihat generateAlatbayarExportFn. */
+export const generateShipperExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/shipper/export', payload);
+  return response.data;
+};
+
+export const generateMenuReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/menu/report', payload);
+  return response.data;
+};
+
+export const generateMenuExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/menu/export', payload);
+  return response.data;
+};
+
+/** Cetak laporan Supplier di background — lihat generateGroupbiayaextraReportFn. */
+export const generateSupplierReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/supplier/report', payload);
+  return response.data;
+};
+
+/** Export Excel Supplier di background — lihat generateAlatbayarExportFn. */
+export const generateSupplierExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/supplier/export', payload);
+  return response.data;
+};
+
+/** Cetak Laporan Daftar BL di background — lihat generateAlatbayarReportFn. */
+export const generateDaftarblReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/daftarbl/report', payload);
+  return response.data;
+};
+
+/** Cetak Laporan Divisi di background — lihat generateAlatbayarReportFn. */
+export const generateDivisiReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/divisi/report', payload);
+  return response.data;
+};
+
+/** Cetak Laporan Jenis Orderan di background — lihat generateAlatbayarReportFn. */
+export const generateJenisOrderanReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/jenisorderan/report', payload);
+  return response.data;
+};
+
+/** Cetak Estimasi Biaya di background — lihat generateAlatbayarReportFn. */
+export const generateEstimasiBiayaReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/estimasibiayaheader/report', payload);
+  return response.data;
+};
+
+/** Export Excel Shipper  di background — lihat generateAlatbayarExportFn. */
+export const generateKapalExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/kapal/export', payload);
+  return response.data;
+};
+
+export const generateJenissealExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/jenisseal/export', payload);
   return response.data;
 };

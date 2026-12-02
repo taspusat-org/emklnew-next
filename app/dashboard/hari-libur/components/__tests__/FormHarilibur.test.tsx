@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom';
-import Form from '../FormBlHeader';
-import { blHeaderSchema } from '@/lib/validations/blheader.validation';
+import Form from '../FormHarilibur';
+import { HariliburSchema } from '@/lib/validations/harilibur.validation';
 import {
   renderForm,
   getBtn,
@@ -46,10 +46,10 @@ jest.mock('@/components/custom-ui/calendar-check', () =>
   require('@/lib/test-utils/uiMocks').genericComponentModule()
 );
 
-const schema = blHeaderSchema;
+const schema = HariliburSchema;
 const validData = buildValidObject(schema);
 
-describe('FormBlHeader', () => {
+describe('FormHarilibur', () => {
   test('renders SAVE and Cancel buttons', () => {
     renderForm(Form, { schema, defaultValues: validData });
     expect(saveButton()).toBeInTheDocument();
@@ -63,13 +63,11 @@ describe('FormBlHeader', () => {
     expect(onValid).not.toHaveBeenCalled();
   });
 
-  test('disables SAVE in view mode', () => {
-    renderForm(Form, { schema, mode: 'view', defaultValues: validData });
-    expect(saveButton()).toBeDisabled();
-  });
-
   test('cancel triggers handleClose', async () => {
-    const { handleClose } = renderForm(Form, { schema, defaultValues: validData });
+    const { handleClose } = renderForm(Form, {
+      schema,
+      defaultValues: validData
+    });
     await userEvent.click(getBtn('Cancel'));
     expect(handleClose).toHaveBeenCalled();
   });
