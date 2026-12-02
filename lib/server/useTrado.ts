@@ -5,7 +5,7 @@ import {
   storeTradoFn,
   updateTradoFn
 } from '../apis/trado.api';
-import { AxiosError } from 'axios';
+import axios, { AxiosError } from 'axios';
 import { IErrorResponse } from '../types/user.type';
 import { useFormError } from '../hooks/formErrorContext';
 import { useAlert } from '../store/client/useAlert';
@@ -37,7 +37,16 @@ export const useGetTrado = (
       // menjamin refetch saat page kembali ke nilai valid.
       enabled: !signal?.aborted && (filters.page ?? 1) >= 1,
       staleTime: 0,
-      cacheTime: 0
+      cacheTime: 0,
+      // Pembatalan request BUKAN error: cancelPreviousRequest membatalkan
+      // request tiap kali filter/sort/halaman berganti, jadi itu kondisi
+      // normal. Tanpa penjaga ini react-query melaporkannya dan Next.js
+      // memunculkan overlay merah "Request was cancelled". Pola dari
+      // usePenerimaan.ts.
+      onError: (error: unknown) => {
+        const err = error as AxiosError;
+        if (axios.isCancel(err) || err?.code === 'ERR_CANCELED') return;
+      }
     }
   );
 };
