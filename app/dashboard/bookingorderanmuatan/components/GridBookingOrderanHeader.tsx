@@ -4540,6 +4540,14 @@ const GridBookingMuatan = () => {
           jenisOrderan: String(selectedJenisOrderan)
         }
       }));
+      // WAJIB: tanpa ini shouldBulkFetch tetap false — ia dimatikan cabang
+      // "bulkData kosong" saat mount (JENIS ORDERAN belum dipilih, backend
+      // balas 0 baris). Akibatnya fetch berikutnya memakai limit 1 halaman,
+      // rows cuma 50 dari 250, dan scrollbar jadi pendek + lompat-lompat.
+      // Pola dari GridBlHeader: tiap perubahan filter membangun ulang window.
+      setCurrentPage(1);
+      setRows([]);
+      resetBufferingCache();
     }
   }, [selectedJenisOrderan, selectedJenisOrderanNama]);
 
@@ -4575,7 +4583,6 @@ const GridBookingMuatan = () => {
         selectedDate !== filters.filters.tglDari ||
         selectedDate2 !== filters.filters.tglSampai
       ) {
-        //
         setFilters((prevFilters) => ({
           ...prevFilters,
           filters: {
@@ -4585,6 +4592,9 @@ const GridBookingMuatan = () => {
             jenisOrderan: String(selectedJenisOrderan)
           }
         }));
+        setCurrentPage(1);
+        setRows([]);
+        resetBufferingCache();
       }
     }
   }, [selectedDate, selectedDate2, filters, onReload, isFirstLoad]);
