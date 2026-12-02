@@ -69,8 +69,7 @@ const FormKapal = ({
   const formRef = useRef<HTMLFormElement | null>(null); // Ref untuk form
   const openName = useSelector((state: RootState) => state.lookup.openName);
   const dispatch = useDispatch();
-  const { clearError } = useFormError();
-
+  console.log('forms.formState.errors', forms.formState.errors);
   return (
     <Dialog open={popOver} onOpenChange={setPopOver}>
       <DialogTitle hidden={true}>Title</DialogTitle>
@@ -147,8 +146,8 @@ const FormKapal = ({
                           lookupValue={(id) =>
                             forms.setValue('pelayaran_id', id)
                           }
-                          inputLookupValue={forms.getValues('pelayaran_id')}
-                          lookupNama={forms.getValues('pelayaran')}
+                          // inputLookupValue={forms.getValues('pelayaran_id')}
+                          lookupNama={forms.getValues('pelayaran_nama')}
                           disabled={mode === 'view' || mode === 'delete'}
                         />
                       ))}
@@ -197,7 +196,7 @@ const FormKapal = ({
                             forms.setValue('statusaktif', id)
                           }
                           inputLookupValue={forms.getValues('statusaktif')}
-                          lookupNama={forms.getValues('statusaktif_nama')}
+                          lookupNama={forms.getValues('text')}
                           disabled={mode === 'view' || mode === 'delete'}
                         />
                       ))}
@@ -214,8 +213,8 @@ const FormKapal = ({
             onSubmit(false);
             dispatch(setSubmitClicked(true));
           }}
+          deleteMode={mode === 'delete'}
           onSaveAndAdd={() => {
-            clearError();
             onSubmit(true);
             dispatch(setSubmitClicked(true));
           }}
@@ -223,7 +222,6 @@ const FormKapal = ({
           isLoadingCreate={isLoadingCreate}
           isLoadingUpdate={isLoadingUpdate}
           isLoadingDelete={isLoadingDelete}
-          deleteMode={mode === 'delete'}
         />
       </DialogContent>
     </Dialog>

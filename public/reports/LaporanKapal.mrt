@@ -47,9 +47,9 @@
             "Type": "System.String"
           },
           "3": {
-            "Name": "keterangan",
-            "NameInSource": "keterangan",
-            "Alias": "keterangan",
+            "Name": "pelayaran_nama",
+            "NameInSource": "pelayaran_nama",
+            "Alias": "pelayaran_nama",
             "Type": "System.String"
           },
           "4": {
@@ -339,7 +339,7 @@
                 "Ident": "StiInteraction"
               },
               "Text": {
-                "Value": "KETERANGAN"
+                "Value": "PELAYARAN"
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
@@ -431,7 +431,7 @@
                 "Ident": "StiInteraction"
               },
               "Text": {
-                "Value": "PELAYARAN"
+                "Value": "KETERANGAN"
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
@@ -714,7 +714,7 @@
               },
               "MaxNumberOfLines": 6,
               "Text": {
-                "Value": "{data.keterangan}"
+                "Value": "{data.pelayaran_nama}"
               },
               "VertAlignment": "Center",
               "Font": "Tahoma;;;",
@@ -746,7 +746,7 @@
               },
               "MaxNumberOfLines": 6,
               "Text": {
-                "Value": "{data.pelayaran}"
+                "Value": "{data.keterangan}"
               },
               "VertAlignment": "Center",
               "Font": "Tahoma;;;",
