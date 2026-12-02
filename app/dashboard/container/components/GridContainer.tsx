@@ -21,7 +21,6 @@ import ActionButton from '@/components/custom-ui/ActionButton';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import FormContainer from './FormContainer';
-import { useQueryClient } from 'react-query';
 import {
   ContainerInput,
   containerSchema
@@ -36,18 +35,16 @@ import {
 
 import { useSelector } from 'react-redux';
 import { RootState } from '@/lib/store/store';
-import { FaPrint, FaSort, FaSortDown, FaSortUp, FaTimes } from 'react-icons/fa';
+import {
+  FaFileExport,
+  FaPrint,
+  FaSort,
+  FaSortDown,
+  FaSortUp,
+  FaTimes
+} from 'react-icons/fa';
 import { Input } from '@/components/ui/input';
 import { api2 } from '@/lib/utils/AxiosInstance';
-import { useRouter } from 'next/navigation';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select';
 import DraggableColumn from '@/components/custom-ui/DraggableColumns';
 import { highlightText } from '@/components/custom-ui/HighlightText';
 import { useTheme } from 'next-themes';
@@ -79,6 +76,12 @@ import {
 } from '@/lib/utils';
 
 import { getContainerFn } from '@/lib/apis/container.api';
+import {
+  generateContainerExportFn,
+  generateContainerReportFn
+} from '@/lib/apis/report.api';
+import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
+import usePermissions from '@/hooks/hasPermission';
 
 interface Filter {
   page: number;
@@ -120,7 +123,6 @@ const GridContainer = () => {
   const [addFormKey, setAddFormKey] = useState<number>(0);
 
   const [isTransitioning, setIsTransitioning] = useState(false);
-  const [isAfterMutation, setIsAfterMutation] = useState(false);
   const [shouldBulkFetch, setShouldBulkFetch] = useState(true);
   const scrollPositionRef = useRef<number>(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -136,7 +138,6 @@ const GridContainer = () => {
     null
   );
   const pendingSelectIdxRef = useRef<number>(1); // default ke idx 1 (skip nomor/select)
-  const suppressScrollRef = useRef(false);
   const isPageTransitionRef = useRef(false);
 
   const lastScrollTopRef = useRef<number>(0);
@@ -157,7 +158,6 @@ const GridContainer = () => {
     useUpdateContainer();
   const [currentPage, setCurrentPage] = useState(1);
   const [inputValue, setInputValue] = useState<string>('');
-  const [hasMore, setHasMore] = useState(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const lastDispatchedId = useRef<string | null>(null);
   const { mutateAsync: deleteContainer, isLoading: isLoadingDelete } =
@@ -167,7 +167,6 @@ const GridContainer = () => {
     {}
   );
   const [mode, setMode] = useState<string>('');
-  const [isFilteringRows, setIsFilteringRows] = useState(false);
   const [dataGridKey, setDataGridKey] = useState(0);
 
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
@@ -176,10 +175,8 @@ const GridContainer = () => {
     y: number;
   } | null>(null);
   const [fetchedPages, setFetchedPages] = useState<Set<number>>(new Set([1]));
-  const queryClient = useQueryClient();
   const [bulkStartPage, setBulkStartPage] = useState(1);
 
-  const [isFetchingManually, setIsFetchingManually] = useState(false);
   const [rows, setRows] = useState<IContainer[]>([]);
   const [isDataUpdated, setIsDataUpdated] = useState(false);
   const resizeDebounceTimeout = useRef<NodeJS.Timeout | null>(null);
@@ -188,8 +185,9 @@ const GridContainer = () => {
   const [checkedRows, setCheckedRows] = useState<Set<string>>(new Set());
   const [isAllSelected, setIsAllSelected] = useState(false);
   const { alert } = useAlert();
-  const { user, cabang_id } = useSelector((state: RootState) => state.auth);
-  const getLookup = useSelector((state: RootState) => state.lookup.data);
+  const { user } = useSelector((state: RootState) => state.auth);
+  const { hasPermission, loading: loadingPermission } = usePermissions();
+  const { generateReport, generateExport } = useReportPdfContext();
   const selectedRowRef = useRef<number>(0);
   useEffect(() => {
     selectedRowRef.current = selectedRow;
@@ -235,7 +233,6 @@ const GridContainer = () => {
     reset,
     formState: { isSubmitSuccessful }
   } = forms;
-  const router = useRouter();
   const [filters, setFilters] = useState<Filter>({
     page: 1,
     limit: 50,
@@ -245,7 +242,6 @@ const GridContainer = () => {
     sortDirection: 'asc'
   });
   const gridRef = useRef<DataGridHandle>(null);
-  const [prevFilters, setPrevFilters] = useState<Filter>(filters);
   const effectiveLimit = shouldBulkFetch ? filters.limit * 5 : filters.limit;
   const inputColRefs = useRef<{ [key: string]: HTMLInputElement | null }>({});
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -517,7 +513,9 @@ const GridContainer = () => {
           </div>
         ),
         renderCell: (props: any) => {
-          const memoData = props.row.memo ? JSON.parse(props.row.memo) : null;
+          const memoData = props.row.statusaktif_memo
+            ? JSON.parse(props.row.statusaktif_memo)
+            : null;
           if (memoData) {
             return (
               <div
@@ -937,13 +935,6 @@ const GridContainer = () => {
       setCheckedRows(new Set(allIds));
     }
     setIsAllSelected(!isAllSelected);
-  };
-
-  const handleFilterRows = (val: string) => {
-    setIsFilteringRows(true);
-    setTimeout(() => {
-      setIsFilteringRows(false);
-    }, 1000);
   };
 
   const handleClearInput = () => {
@@ -1505,7 +1496,6 @@ const GridContainer = () => {
     focusId: string | null = null
   ) => {
     clearError();
-    setIsFetchingManually(true);
     pendingFocusIdRef.current = focusId ?? null;
     try {
       if (keepOpenModal) {
@@ -1518,33 +1508,32 @@ const GridContainer = () => {
         setPopOver(false);
       }
       if (mode !== 'delete') {
-        const response = await api2.get(
-          `/redis/get/container-page-${pageNumber}`
-        );
-        setRows([]);
-        setRows(response.data);
+        const pageRows = (p: number): IContainer[] =>
+          (pagedData[String(p)] ?? []) as IContainer[];
+        const loadedRows = fetchedPages.flatMap(pageRows);
+        const focusIdx =
+          focusId != null
+            ? loadedRows.findIndex((r) => String(r.id) === String(focusId))
+            : -1;
+        const targetIndex = focusIdx >= 0 ? focusIdx : indexOnPage;
+
+        setRows(loadedRows);
         setIsDataUpdated(true);
         setVisiblePages(fetchedPages);
-        setSelectedRow(indexOnPage);
-        setPageDataCache(
-          new Map(
-            Object.entries(pagedData).map(([key, value]) => [
-              Number(key),
-              value as IContainer[]
-            ])
-          )
-        );
+        selectedRowRef.current = targetIndex;
+        setSelectedRow(targetIndex);
+        setPageDataCache(new Map(fetchedPages.map((p) => [p, pageRows(p)])));
         setCurrentPage(pageNumber);
 
-        const updatedBuffer = new Map(streamBufferRef.current);
-        Object.entries(pagedData).forEach(([key, value]) => {
-          updatedBuffer.set(Number(key), value as IContainer[]);
-        });
-        streamBufferRef.current = updatedBuffer;
+        // Simpan menggeser urutan baris, jadi buffer prefetch lama sudah basi.
+        streamBufferRef.current = new Map(
+          fetchedPages.map((p) => [p, pageRows(p)])
+        );
+        prefetchingPagesRef.current = new Set();
 
         setTimeout(() => {
           gridRef?.current?.selectCell({
-            rowIdx: indexOnPage,
+            rowIdx: targetIndex,
             idx: 1
           });
         }, 200);
@@ -1553,7 +1542,6 @@ const GridContainer = () => {
       setIsDataUpdated(false);
     } catch (error) {
       console.error('Error during onSuccess:', error);
-      setIsFetchingManually(false);
       setIsDataUpdated(false);
     }
   };
@@ -1610,7 +1598,7 @@ const GridContainer = () => {
         return;
       }
       if (mode === 'add') {
-        const newOrder = await createContainer(
+        await createContainer(
           {
             ...values,
             ...filters
@@ -1627,9 +1615,6 @@ const GridContainer = () => {
               )
           }
         );
-
-        if (newOrder !== undefined && newOrder !== null) {
-        }
         return;
       }
       if (selectedRowId && mode === 'edit') {
@@ -1650,7 +1635,6 @@ const GridContainer = () => {
               )
           }
         );
-        queryClient.invalidateQueries('containers');
       }
     } catch (error: any) {
       if (error?.response?.status !== 400) {
@@ -1686,80 +1670,34 @@ const GridContainer = () => {
     }
   };
 
+  const handleExportExcel = async () => {
+    await generateExport({
+      label: 'Export Container',
+      payload: {
+        search: filters.search,
+        filters: filters.filters,
+        sortBy: filters.sortBy,
+        sortDirection: filters.sortDirection
+      },
+      apiFn: generateContainerExportFn
+    });
+  };
+
+  // Cetak di backend: progres di toast, PDF dibuka di modal viewer.
   const handleReport = async () => {
-    try {
-      dispatch(setProcessing());
-      const now = new Date();
-      const pad = (n: any) => n.toString().padStart(2, '0');
-      const tglcetak = `${pad(now.getDate())}-${pad(
-        now.getMonth() + 1
-      )}-${now.getFullYear()} ${pad(now.getHours())}:${pad(
-        now.getMinutes()
-      )}:${pad(now.getSeconds())}`;
-      const { page, limit, ...filtersWithoutLimit } = filters;
-
-      const response = await getContainerFn(filtersWithoutLimit);
-      const reportRows = response.data.map((row) => ({
-        ...row,
-        judullaporan: 'Laporan Container',
-        usercetak: user.username,
-        tglcetak: tglcetak,
-        judul: 'PT.TRANSPORINDO AGUNG SEJAHTERA'
-      }));
-      sessionStorage.setItem(
-        'filtersWithoutLimit',
-        JSON.stringify(filtersWithoutLimit)
-      );
-      import('stimulsoft-reports-js/Scripts/stimulsoft.blockly.editor')
-        .then((module) => {
-          const { Stimulsoft } = module;
-          Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-            '/fonts/tahoma.ttf',
-            'Tahoma'
-          );
-          Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-            '/fonts/tahomabd.ttf',
-            'Tahoma'
-          );
-          Stimulsoft.Base.StiLicense.Key =
-            '6vJhGtLLLz2GNviWmUTrhSqnOItdDwjBylQzQcAOiHksEid1Z5nN/hHQewjPL/4/AvyNDbkXgG4Am2U6dyA8Ksinqp' +
-            '6agGqoHp+1KM7oJE6CKQoPaV4cFbxKeYmKyyqjF1F1hZPDg4RXFcnEaYAPj/QLdRHR5ScQUcgxpDkBVw8XpueaSFBs' +
-            'JVQs/daqfpFiipF1qfM9mtX96dlxid+K/2bKp+e5f5hJ8s2CZvvZYXJAGoeRd6iZfota7blbsgoLTeY/sMtPR2yutv' +
-            'gE9TafuTEhj0aszGipI9PgH+A/i5GfSPAQel9kPQaIQiLw4fNblFZTXvcrTUjxsx0oyGYhXslAAogi3PILS/DpymQQ' +
-            '0XskLbikFsk1hxoN5w9X+tq8WR6+T9giI03Wiqey+h8LNz6K35P2NJQ3WLn71mqOEb9YEUoKDReTzMLCA1yJoKia6Y' +
-            'JuDgUf1qamN7rRICPVd0wQpinqLYjPpgNPiVqrkGW0CQPZ2SE2tN4uFRIWw45/IITQl0v9ClCkO/gwUtwtuugegrqs' +
-            'e0EZ5j2V4a1XDmVuJaS33pAVLoUgK0M8RG72';
-
-          const report = new Stimulsoft.Report.StiReport();
-          const dataSet = new Stimulsoft.System.Data.DataSet('Data');
-
-          report.loadFile('/reports/LaporanJeniscontainer.mrt');
-          report.dictionary.dataSources.clear();
-          dataSet.readJson({ data: reportRows });
-          report.regData(dataSet.dataSetName, '', dataSet);
-          report.dictionary.synchronize();
-
-          report.renderAsync(() => {
-            report.exportDocumentAsync((pdfData: any) => {
-              const pdfBlob = new Blob([new Uint8Array(pdfData)], {
-                type: 'application/pdf'
-              });
-              const pdfUrl = URL.createObjectURL(pdfBlob);
-
-              sessionStorage.setItem('pdfUrl', pdfUrl);
-
-              window.open('/reports/container', '_blank');
-            }, Stimulsoft.Report.StiExportFormat.Pdf);
-          });
-        })
-        .catch((error) => {
-          console.error('Failed to load Stimulsoft:', error);
-        });
-    } catch (error) {
-      dispatch(setProcessed());
-    } finally {
-      dispatch(setProcessed());
-    }
+    await generateReport({
+      label: 'Container',
+      payload: {
+        mrtName: 'LaporanContainer.mrt',
+        search: filters.search,
+        filters: filters.filters,
+        sortBy: filters.sortBy,
+        sortDirection: filters.sortDirection,
+        judullaporan: 'Laporan Container'
+      },
+      apiFn: generateContainerReportFn,
+      onExport: () => handleExportExcel()
+    });
   };
 
   document.querySelectorAll('.column-headers').forEach((element) => {
@@ -1887,12 +1825,7 @@ const GridContainer = () => {
   // 1. Bulk Fetch Initialization
   useEffect(() => {
     const handleBulkFetch = async () => {
-      if (
-        !shouldBulkFetch ||
-        !allContainer ||
-        isDataUpdated ||
-        isAfterMutation
-      ) {
+      if (!shouldBulkFetch || !allContainer || isDataUpdated) {
         return;
       }
 
@@ -1924,7 +1857,6 @@ const GridContainer = () => {
       const totalPgs = Math.ceil(totalItems / filters.limit) || 1;
 
       setTotalPages(totalPgs);
-      setHasMore(bulkData.length === filters.limit * WINDOW_SIZE);
       setShouldBulkFetch(false);
       setIsFirstLoad(false);
       setIsFetching(false);
@@ -1951,14 +1883,13 @@ const GridContainer = () => {
     allContainer,
     shouldBulkFetch,
     isDataUpdated,
-    isAfterMutation,
     filters.limit,
     bulkStartPage
   ]);
 
   // 2. Pagination Fetch & Scroll Adjustment
   useEffect(() => {
-    if (shouldBulkFetch || isDataUpdated || isAfterMutation) {
+    if (shouldBulkFetch || isDataUpdated) {
       return;
     }
 
@@ -2009,9 +1940,6 @@ const GridContainer = () => {
       setTotalPages(allContainer.pagination.totalPages);
     }
 
-    setHasMore(newRows.length === filters.limit);
-    setPrevFilters(filters);
-
     setTimeout(() => {
       setIsTransitioning(false);
       setIsFetching(false);
@@ -2031,14 +1959,7 @@ const GridContainer = () => {
         setTimeout(() => prefetchPages(pagesToPrefetch), 200);
       }
     }, 100);
-  }, [
-    allContainer,
-    currentPage,
-    filters,
-    isDataUpdated,
-    shouldBulkFetch,
-    isAfterMutation
-  ]);
+  }, [allContainer, currentPage, filters, isDataUpdated, shouldBulkFetch]);
 
   // 3. Row Combiner (Mapping cache to rows state)
   useEffect(() => {
@@ -2295,40 +2216,6 @@ const GridContainer = () => {
             </div>
           </div>
           <div className="flex flex-row items-center">
-            <div>
-              <Select
-                defaultValue="ALL ROWS"
-                onValueChange={handleFilterRows}
-                disabled={isFilteringRows}
-              >
-                <SelectTrigger className="filter-select z-[999999] h-8 w-full cursor-pointer overflow-hidden rounded-sm border border-input-border bg-background-input p-2 text-xs font-thin">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  <SelectGroup>
-                    <SelectItem
-                      className="text=xs cursor-pointer"
-                      value="ALL ROWS"
-                    >
-                      <p className="text-sm font-normal">ALL ROWS</p>
-                    </SelectItem>
-                    <SelectItem
-                      className="text=xs cursor-pointer"
-                      value="CHECKED ROWS"
-                    >
-                      <p className="text-sm font-normal">CHECKED ROWS</p>
-                    </SelectItem>
-                    <SelectItem
-                      className="text=xs cursor-pointer"
-                      value="UNCHECKED ROWS"
-                    >
-                      <p className="text-sm font-normal">UNCHECKED ROWS</p>
-                    </SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
-
             <DraggableColumn
               defaultColumns={columns}
               saveColumns={finalColumns}
@@ -2362,19 +2249,32 @@ const GridContainer = () => {
           enableVirtualization={true}
           onColumnResize={onColumnResize}
           onColumnsReorder={onColumnsReorder}
-          onScroll={suppressScrollRef.current ? undefined : handleScroll}
+          onScroll={handleScroll}
           renderers={{
             noRowsFallback: <EmptyRowsRenderer />
           }}
         />
         <div className="flex flex-row justify-between border border-x-0 border-b-0 border-border bg-background-grid-header p-2">
           <ActionButton
-            module="Container"
+            module="CONTAINER"
             onAdd={handleAdd}
             checkedRows={checkedRows}
             onDelete={handleDelete}
             onView={handleView}
             onEdit={handleEdit}
+            // Subject = kelas ACO (tag controller), action = method HTTP.
+            disableAdd={
+              loadingPermission || !hasPermission('CONTAINER', 'POST')
+            }
+            disableEdit={
+              loadingPermission || !hasPermission('CONTAINER', 'PUT')
+            }
+            disableDelete={
+              loadingPermission || !hasPermission('CONTAINER', 'DELETE')
+            }
+            disableView={
+              loadingPermission || !hasPermission('CONTAINER', 'GET')
+            }
             rowsLength={rows.length}
             totalItems={allContainer ? allContainer.pagination.totalItems : 0}
             startRow={startRow}
@@ -2382,8 +2282,15 @@ const GridContainer = () => {
               {
                 label: 'Print',
                 icon: <FaPrint />,
+                shortcut: 'P',
                 onClick: () => handleReport(),
                 className: 'bg-cyan-500 hover:bg-cyan-700'
+              },
+              {
+                label: 'Export',
+                icon: <FaFileExport />,
+                onClick: () => handleExportExcel(),
+                className: 'bg-green-600 hover:bg-green-700'
               }
             ]}
           />

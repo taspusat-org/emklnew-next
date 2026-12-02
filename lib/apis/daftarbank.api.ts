@@ -26,8 +26,9 @@ export const getDaftarBankFn = async (
     if (signal?.aborted) {
       throw new Error('Request was cancelled');
     }
-    console.error('Error fetching Akun Pusat:', error);
-    throw new Error('Failed to fetch Akun Pusat');
+    // AxiosInstance sudah mencatat network error & menampilkan offline overlay;
+    // console.error di sini memunculkan overlay merah Next.js untuk error itu.
+    throw error;
   }
 };
 
@@ -37,33 +38,14 @@ export const storeDaftarBankFn = async (fields: DaftarBankInput) => {
 };
 
 export const deleteDaftarBankFn = async (id: string) => {
-  try {
-    const response = await api2.delete(`/daftarbank/${id}`);
-    return response.data; // Optionally return response data if needed
-  } catch (error) {
-    console.error('Error deleting order:', error);
-    throw error; // Re-throw the error if you want to handle it in the calling function
-  }
+  const response = await api2.delete(`/daftarbank/${id}`);
+  return response.data;
 };
+
 export const updateDaftarBankFn = async ({
   id,
   fields
 }: UpdateDaftarBankParams) => {
-  const response = await api2.put(`/daftarbank/${id}`, fields);
+  const response = await api2.put(`/daftarbank/update/${id}`, fields);
   return response.data;
-};
-
-export const exportDaftarbankFn = async (filters: any): Promise<any> => {
-  try {
-    const queryParams = buildQueryParams(filters);
-    const response = await api2.get('/daftarbank/export', {
-      params: queryParams,
-      responseType: 'blob' // Pastikan respon dalam bentuk Blob
-    });
-
-    return response.data; // Return the Blob file from response
-  } catch (error) {
-    console.error('Error exporting data:', error);
-    throw new Error('Failed to export data');
-  }
 };
