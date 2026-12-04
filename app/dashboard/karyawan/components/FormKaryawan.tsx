@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import {
   Form,
@@ -8,19 +7,28 @@ import {
   FormLabel,
   FormMessage
 } from '@/components/ui/form';
-import { useGetMenu } from '@/lib/server/useMenu';
-import { Button } from '@/components/ui/button';
 import { useEffect, useRef, useState } from 'react';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '@/lib/store/store';
 import LookUp from '@/components/custom-ui/LookUp';
-import FormFooterButtons from '@/components/custom-ui/FormFooterButtons';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import InputNumeric from '@/components/custom-ui/InputNumeric';
 import { IoMdClose } from 'react-icons/io';
-import { FaSave } from 'react-icons/fa';
-import { useDispatch } from 'react-redux';
 import { setSubmitClicked } from '@/lib/store/lookupSlice/lookupSlice';
+import FormFooterButtons from '@/components/custom-ui/FormFooterButtons';
+
+interface FormKaryawanProps {
+  popOver: boolean;
+  setPopOver: (value: boolean) => void;
+  forms: any;
+  onSubmit: any;
+  mode: any;
+  handleClose: () => void;
+  isLoadingCreate: boolean;
+  isLoadingUpdate: boolean;
+  isLoadingDelete: boolean;
+}
 
 const FormKaryawan = ({
   popOver,
@@ -32,43 +40,10 @@ const FormKaryawan = ({
   isLoadingCreate,
   isLoadingUpdate,
   isLoadingDelete
-}: any) => {
-  const lookUpPropsStatusAktif = [
-    {
-      columns: [{ key: 'text', name: 'NAMA' }],
-      // filterby: { class: 'system', method: 'get' },
-      labelLookup: 'STATUS AKTIF LOOKUP',
-      required: true,
-      selectedRequired: false,
-      endpoint: 'parameter?grp=status+aktif',
-      label: 'STATUS AKTIF',
-      singleColumn: true,
-      pageSize: 20,
-      dataToPost: 'id',
-      showOnButton: true,
-      postData: 'text'
-    }
-  ];
-  const lookUpJabatan = [
-    {
-      columns: [{ key: 'nama', name: 'NAMA' }],
-      // filterby: { class: 'system', method: 'get' },
-      labelLookup: 'Jabatan LOOKUP',
-      required: true,
-      selectedRequired: false,
-      endpoint: 'jabatan',
-      label: 'JABATAN',
-      singleColumn: true,
-      pageSize: 20,
-      dataToPost: 'id',
-      showOnButton: true,
-      postData: 'nama'
-    }
-  ];
-  const formRef = useRef<HTMLFormElement | null>(null); // Ref untuk form
+}: FormKaryawanProps) => {
+  const formRef = useRef<HTMLFormElement | null>(null);
   const openName = useSelector((state: RootState) => state.lookup.openName);
   const dispatch = useDispatch();
-
   return (
     <Dialog open={popOver} onOpenChange={setPopOver}>
       <DialogTitle hidden={true}>Title</DialogTitle>
@@ -76,7 +51,7 @@ const FormKaryawan = ({
         <div className="flex items-center justify-between bg-background-form-header px-2 py-2">
           <h2 className="text-sm font-semibold">
             {mode === 'add'
-              ? 'Tambah Karyawan'
+              ? 'Add Karyawan'
               : mode === 'edit'
               ? 'Edit Karyawan'
               : mode === 'delete'
@@ -93,12 +68,16 @@ const FormKaryawan = ({
             <IoMdClose className="h-5 w-5 font-bold text-white" />
           </div>
         </div>
+
         <div className="h-full flex-1 overflow-y-auto bg-background-card pl-1 pr-2">
           <div className="h-full bg-background-card px-5 py-3">
             <Form {...forms}>
               <form
                 ref={formRef}
-                onSubmit={onSubmit}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onSubmit(false);
+                }}
                 className="flex h-full flex-col gap-6"
               >
                 <div className="flex h-[100%] flex-col gap-2 lg:gap-3">
@@ -108,7 +87,7 @@ const FormKaryawan = ({
                     render={({ field }) => (
                       <FormItem className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
                         <FormLabel
-                          required={true}
+                          required={false}
                           className="font-semibold lg:w-[15%]"
                         >
                           NAMA
@@ -116,7 +95,6 @@ const FormKaryawan = ({
                         <div className="flex flex-col lg:w-[85%]">
                           <FormControl>
                             <Input
-                              autoFocus
                               {...field}
                               value={field.value ?? ''}
                               type="text"
@@ -131,38 +109,47 @@ const FormKaryawan = ({
                   <div className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
                     <div className="w-full lg:w-[15%]">
                       <FormLabel
-                        required={true}
+                        required={false}
                         className="text-sm font-semibold"
                       >
                         Jabatan
                       </FormLabel>
                     </div>
                     <div className="w-full lg:w-[85%]">
-                      {lookUpJabatan.map((props, index) => (
-                        <LookUp
-                          key={index}
-                          {...props}
-                          lookupValue={(id) =>
-                            forms.setValue('jabatan_id', id)
-                          }
-                          inputLookupValue={forms.getValues('jabatan_id')}
-                          lookupNama={forms.getValues('jabatan_nama')}
-                          // tanpa forms+name, error validasi jabatan_id tak punya
-                          // tempat tampil (LookUp bukan FormField) → gagal senyap
-                          forms={forms}
-                          name="jabatan_id"
-                          disabled={mode === 'view' || mode === 'delete'}
-                        />
-                      ))}
+                      <LookUp
+                        columns={[{ key: 'nama', name: 'NAMA' }]}
+                        labelLookup="JABATAN LOOKUP"
+                        required={false}
+                        selectedRequired={false}
+                        endpoint="jabatan"
+                        label="JABATAN"
+                        singleColumn={true}
+                        pageSize={20}
+                        showOnButton={true}
+                        postData="nama"
+                        dataToPost="id"
+                        lookupValue={(id) => {
+                          forms.setValue('jabatan_id', String(id ?? ''));
+                        }}
+                        onSelectRow={(val) =>
+                          forms.setValue('jabatan_id_text', val?.nama)
+                        }
+                        lookupNama={forms.getValues('jabatan_id_text')}
+                        disabled={mode === 'view' || mode === 'delete'}
+                      />
                     </div>
                   </div>
+
                   <FormField
                     name="kodeabsen"
                     control={forms.control}
                     render={({ field }) => (
                       <FormItem className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
-                        <FormLabel className="font-semibold lg:w-[15%]">
-                          Kode Absen
+                        <FormLabel
+                          required={false}
+                          className="font-semibold lg:w-[15%]"
+                        >
+                          KODEABSEN
                         </FormLabel>
                         <div className="flex flex-col lg:w-[85%]">
                           <FormControl>
@@ -178,34 +165,117 @@ const FormKaryawan = ({
                       </FormItem>
                     )}
                   />
-                  {/*
-                    TIDAK ADA input untuk `karyawan_id`. Kolom itu punya FK
-                    self-reference ke karyawan(id), jadi satu-satunya nilai sah
-                    adalah id karyawan yang benar-benar ada — sesuatu yang tak
-                    bisa diketahui/dipilih user karena sumber aslinya (server HR)
-                    tak tersedia. Nilai bebas apa pun akan ditolak FK dan
-                    menggagalkan simpan, sehingga field ini sengaja dihilangkan
-                    dan backend menyimpannya sebagai NULL.
 
-                    absen_id tidak punya FK sehingga aman diisi bebas.
-                  */}
+                  <div className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
+                    <div className="w-full lg:w-[15%]">
+                      <FormLabel
+                        required={false}
+                        className="text-sm font-semibold"
+                      >
+                        Karyawan
+                      </FormLabel>
+                    </div>
+                    <div className="w-full lg:w-[85%]">
+                      <LookUp
+                        columns={[{ key: 'id', name: 'ID' }]}
+                        labelLookup="KARYAWAN LOOKUP"
+                        required={false}
+                        selectedRequired={false}
+                        endpoint="karyawan/lookup-hr"
+                        label="KARYAWAN"
+                        singleColumn={true}
+                        pageSize={20}
+                        showOnButton={true}
+                        postData="id"
+                        dataToPost="id"
+                        lookupValue={(id) => {
+                          forms.setValue('karyawan_id', String(id ?? ''));
+                        }}
+                        lookupNama={forms.getValues('karyawan_id')}
+                        disabled={mode === 'view' || mode === 'delete'}
+                      />
+                    </div>
+                  </div>
+
+                  <FormField
+                    name="keterangan"
+                    control={forms.control}
+                    render={({ field }) => (
+                      <FormItem className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
+                        <FormLabel
+                          required={false}
+                          className="font-semibold lg:w-[15%]"
+                        >
+                          KETERANGAN
+                        </FormLabel>
+                        <div className="flex flex-col lg:w-[85%]">
+                          <FormControl>
+                            <Input
+                              {...field}
+                              value={field.value ?? ''}
+                              type="text"
+                              readOnly={mode === 'view' || mode === 'delete'}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </div>
+                      </FormItem>
+                    )}
+                  />
+
+                  <div className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
+                    <div className="w-full lg:w-[15%]">
+                      <FormLabel
+                        required={false}
+                        className="text-sm font-semibold"
+                      >
+                        Statusaktif
+                      </FormLabel>
+                    </div>
+                    <div className="w-full lg:w-[85%]">
+                      <LookUp
+                        columns={[{ key: 'text', name: 'STATUS AKTIF' }]}
+                        labelLookup="STATUSAKTIF LOOKUP"
+                        required={false}
+                        selectedRequired={false}
+                        endpoint="parameter?grp=status+aktif"
+                        label="STATUSAKTIF"
+                        reduxKey="STATUS AKTIF"
+                        singleColumn={true}
+                        pageSize={20}
+                        showOnButton={true}
+                        postData="text"
+                        dataToPost="id"
+                        lookupValue={(id) => {
+                          forms.setValue('statusaktif', String(id ?? ''));
+                        }}
+                        onSelectRow={(val) =>
+                          forms.setValue('statusaktif_text', val?.text)
+                        }
+                        lookupNama={forms.getValues('statusaktif_text')}
+                        disabled={mode === 'view' || mode === 'delete'}
+                      />
+                    </div>
+                  </div>
+
                   <FormField
                     name="absen_id"
                     control={forms.control}
                     render={({ field }) => (
                       <FormItem className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
                         <FormLabel
-                          required={true}
+                          required={false}
                           className="font-semibold lg:w-[15%]"
                         >
-                          ID Absen
+                          ABSEN
                         </FormLabel>
                         <div className="flex flex-col lg:w-[85%]">
                           <FormControl>
-                            <Input
-                              {...field}
+                            <InputNumeric
                               value={field.value ?? ''}
-                              type="text"
+                              onValueChange={(value) =>
+                                field.onChange(value ?? '')
+                              }
                               readOnly={mode === 'view' || mode === 'delete'}
                             />
                           </FormControl>
@@ -214,65 +284,19 @@ const FormKaryawan = ({
                       </FormItem>
                     )}
                   />
-                  <FormField
-                    name="keterangan"
-                    control={forms.control}
-                    render={({ field }) => (
-                      <FormItem className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
-                        <FormLabel className="font-semibold lg:w-[15%]">
-                          Keterangan
-                        </FormLabel>
-                        <div className="flex flex-col lg:w-[85%]">
-                          <FormControl>
-                            <Input
-                              {...field}
-                              value={field.value ?? ''}
-                              type="text"
-                              readOnly={mode === 'view' || mode === 'delete'}
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </div>
-                      </FormItem>
-                    )}
-                  />
-                  <div className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
-                    <div className="w-full lg:w-[15%]">
-                      <FormLabel
-                        required={true}
-                        className="text-sm font-semibold"
-                      >
-                        Status Aktif
-                      </FormLabel>
-                    </div>
-                    <div className="w-full lg:w-[85%]">
-                      {lookUpPropsStatusAktif.map((props, index) => (
-                        <LookUp
-                          key={index}
-                          {...props}
-                          lookupValue={(id) =>
-                            forms.setValue('statusaktif', id)
-                          }
-                          inputLookupValue={forms.getValues('statusaktif')}
-                          lookupNama={forms.getValues('statusaktif_text')}
-                          forms={forms}
-                          name="statusaktif"
-                          disabled={mode === 'view' || mode === 'delete'}
-                        />
-                      ))}
-                    </div>
-                  </div>
                 </div>
               </form>
             </Form>
           </div>
         </div>
+
         <FormFooterButtons
           mode={mode}
           onSave={() => {
             onSubmit(false);
             dispatch(setSubmitClicked(true));
           }}
+          deleteMode={mode === 'delete'}
           onSaveAndAdd={() => {
             onSubmit(true);
             dispatch(setSubmitClicked(true));
@@ -281,7 +305,6 @@ const FormKaryawan = ({
           isLoadingCreate={isLoadingCreate}
           isLoadingUpdate={isLoadingUpdate}
           isLoadingDelete={isLoadingDelete}
-          deleteMode={mode === 'delete'}
         />
       </DialogContent>
     </Dialog>

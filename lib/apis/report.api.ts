@@ -585,3 +585,19 @@ export const generateJenissealExportFn = async (
   const response = await api2.post('/jenisseal/export', payload);
   return response.data;
 };
+
+/** Cetak laporan Karyawan di background — lihat generateGroupbiayaextraReportFn. */
+export const generateKaryawanReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/karyawan/report', payload);
+  return response.data;
+};
+
+/** Export Excel Karyawan di background — lihat generateAlatbayarExportFn. */
+export const generateKaryawanExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/karyawan/export', payload);
+  return response.data;
+};

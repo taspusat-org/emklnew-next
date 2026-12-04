@@ -4,8 +4,10 @@ import { jurnalumumHeaderSchema } from '@/lib/validations/jurnalumum.validation'
 import {
   renderForm,
   getBtn,
+  queryBtn,
   saveButton,
   userEvent,
+  waitFor,
   buildValidObject
 } from '@/lib/test-utils/formHarness';
 
@@ -68,8 +70,30 @@ describe('FormJurnalUmum', () => {
     expect(saveButton()).toBeDisabled();
   });
 
+  test('SAVE & ADD submits with keepOpenModal in add mode', async () => {
+    const onSubmit = jest.fn();
+    renderForm(Form, {
+      schema,
+      mode: 'add',
+      defaultValues: validData,
+      props: { onSubmit }
+    });
+    await userEvent.click(getBtn('SAVE & ADD'));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(expect.anything(), true)
+    );
+  });
+
+  test('hides SAVE & ADD in edit mode', () => {
+    renderForm(Form, { schema, mode: 'edit', defaultValues: validData });
+    expect(queryBtn('SAVE & ADD')).not.toBeInTheDocument();
+  });
+
   test('cancel triggers handleClose', async () => {
-    const { handleClose } = renderForm(Form, { schema, defaultValues: validData });
+    const { handleClose } = renderForm(Form, {
+      schema,
+      defaultValues: validData
+    });
     await userEvent.click(getBtn('Cancel'));
     expect(handleClose).toHaveBeenCalled();
   });
