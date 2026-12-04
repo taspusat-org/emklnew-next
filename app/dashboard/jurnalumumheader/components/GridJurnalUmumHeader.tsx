@@ -1775,35 +1775,12 @@ const GridJurnalUmumHeader = () => {
     ]
   );
 
-  // Cache default STATUS AKTIF ("AKTIF") supaya tidak fetch berulang.
-  const statusAktifDefaultRef = useRef<{ id: string; text: string } | null>(
-    null
-  );
-
-  const resetAddForm = async () => {
-    const currentDate = new Date(); // Dapatkan tanggal sekarang
-    let aktif = statusAktifDefaultRef.current;
-    if (!aktif) {
-      try {
-        const res = await api2.get('/parameter', {
-          params: { grp: 'status aktif' }
-        });
-        const params: any[] = res?.data?.data ?? res?.data ?? [];
-        const row =
-          params.find((p) => p?.default === 'YA') ??
-          params.find((p) => String(p?.text).toUpperCase() === 'AKTIF');
-        aktif = row
-          ? { id: String(row.id), text: row.text ?? 'AKTIF' }
-          : { id: '', text: '' };
-        statusAktifDefaultRef.current = aktif;
-      } catch (e) {
-        console.error('Gagal mengambil default STATUS AKTIF:', e);
-        aktif = { id: '', text: '' };
-      }
-    }
+  const resetAddForm = () => {
     forms.reset({
+      nobukti: '',
+      tglbukti: formatDateToDDMMYYYY(new Date()),
       keterangan: '',
-      tglbukti: formatDateToDDMMYYYY(currentDate)
+      details: []
     });
   };
 
@@ -1823,12 +1800,9 @@ const GridJurnalUmumHeader = () => {
     pendingFocusIdRef.current = focusId ?? null;
     try {
       if (keepOpenModal) {
-        // SAVE & ADD: reset form (set default STATUS AKTIF = "AKTIF") lalu
-        // remount modal via addFormKey agar semua LookUp re-init dari nilai
-        // form. JANGAN dispatch setClearLookup di sini: pada mount, effect
-        // clearLookup berjalan SETELAH init sehingga malah mengosongkan
-        // tampilan status aktif yang baru di-set.
-        await resetAddForm();
+        // SAVE & ADD: remount modal via addFormKey supaya baris detail dan
+        // semua LookUp kembali kosong.
+        resetAddForm();
         setAddFormKey((k) => k + 1);
         setPopOver(true);
       } else {
@@ -2229,16 +2203,10 @@ const GridJurnalUmumHeader = () => {
     forms.reset();
   };
 
-  const handleAdd = async () => {
-    try {
-      setMode('add');
-      // Fetch default AKTIF lalu reset SEBELUM buka modal, supaya lookupNama
-      // (non-reaktif) sudah terisi saat LookUp pertama kali mount.
-      await resetAddForm();
-      setPopOver(true);
-    } catch (error) {
-      console.error('Error add group biaya extra:', error);
-    }
+  const handleAdd = () => {
+    setMode('add');
+    resetAddForm();
+    setPopOver(true);
   };
 
   const prefetchPages = useCallback(
@@ -3066,6 +3034,7 @@ const GridJurnalUmumHeader = () => {
         </div>
       </div>
       <FormKasGantung
+        key={addFormKey}
         popOver={popOver}
         handleClose={handleClose}
         setPopOver={setPopOver}
