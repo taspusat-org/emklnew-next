@@ -431,6 +431,38 @@ export const generateKodePajakExportFn = async (
   return response.data;
 };
 
+/** Cetak laporan Jenis Muatan di background — lihat generateGroupbiayaextraReportFn. */
+export const generateJenisMuatanReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/jenismuatan/report', payload);
+  return response.data;
+};
+
+/** Export Excel Jenis Muatan di background — lihat generateAlatbayarExportFn. */
+export const generateJenisMuatanExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/jenismuatan/export', payload);
+  return response.data;
+};
+
+/** Cetak laporan Tarif Biaya EMKL di background — lihat generateGroupbiayaextraReportFn. */
+export const generateTarifbiayaemklReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/tarifbiayaemkl/report', payload);
+  return response.data;
+};
+
+/** Export Excel Tarif Biaya EMKL di background — lihat generateAlatbayarExportFn. */
+export const generateTarifbiayaemklExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/tarifbiayaemkl/export', payload);
+  return response.data;
+};
+
 export const generateHariliburExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {

@@ -1,4 +1,4 @@
-import { AxiosError } from 'axios';
+import axios, { AxiosError } from 'axios';
 import { useDispatch } from 'react-redux';
 import { useAlert } from '../store/client/useAlert';
 import { IErrorResponse } from '../types/blheader.type';
@@ -16,7 +16,6 @@ import {
 import {
   deletePanjarHeaderFn,
   getAllPanjarHeaderFn,
-  getPanjarBongkaranDetailFn,
   getPanjarMuatanDetailFn,
   storePanjarHeaderFn,
   updatePanjarHeaderFn
@@ -25,6 +24,51 @@ import {
 const invalidatePanjar = (queryClient: QueryClient) => {
   void queryClient.invalidateQueries('panjarheader');
   void queryClient.invalidateQueries('panjarmuatandetail');
+};
+
+/**
+ * 400 berisi daftar issue -> error per field. Path digabung titik supaya error
+ * baris detail ('details.2.nominal') sampai ke sel yang tepat; path[0] saja
+ * akan menempelkan semuanya ke 'details'. Error lain (409 sedang dikunci, 404,
+ * 500, atau 400 berupa teks) tampil sebagai alert.
+ */
+export const handlePanjarMutationError = (
+  error: AxiosError,
+  {
+    alert,
+    setError,
+    fallbackTitle
+  }: {
+    alert: ReturnType<typeof useAlert>['alert'];
+    setError: ReturnType<typeof useFormError>['setError'];
+    fallbackTitle: string;
+  }
+) => {
+  if (axios.isCancel(error) || error.code === 'ERR_CANCELED') return;
+  if (!error.response) return;
+
+  const errorResponse = error.response.data as IErrorResponse | undefined;
+
+  if (
+    errorResponse?.statusCode === 400 &&
+    Array.isArray(errorResponse.message)
+  ) {
+    errorResponse.message.forEach(
+      (issue: { path?: (string | number)[]; message: string }) => {
+        const field = (issue.path ?? []).join('.');
+        if (field) setError(field, issue.message);
+      }
+    );
+    return;
+  }
+
+  const message = errorResponse?.message;
+  alert({
+    title:
+      typeof message === 'string' && message.trim() ? message : fallbackTitle,
+    variant: 'danger',
+    submitText: 'OK'
+  });
 };
 
 export const useGetAllPanjarHeader = (
@@ -37,9 +81,10 @@ export const useGetAllPanjarHeader = (
     filters?: {
       tglbukti?: string;
       nobukti?: string;
-      jenisorder_text?: string;
-      biayaemkl_text?: string;
+      jenisorder_nama?: string;
+      biayaemkl_nama?: string;
       keterangan?: string;
+      total?: string;
       modifiedby?: string;
       created_at?: string;
       updated_at?: string;
@@ -49,14 +94,9 @@ export const useGetAllPanjarHeader = (
   } = {},
   signal?: AbortSignal
 ) => {
-  // TANPA dispatch(setProcessing()). Overlay loading global itu dipakai untuk
-  // MUTASI (simpan/edit/hapus), bukan untuk memuat grid — sama seperti
-  // useGetAllBiayaExtraHeader. Grid ini berjendela: satu kali buka saja sudah
-  // menembak bulk fetch + beberapa prefetch, dan tiap pergeseran window
-  // menembak lagi. Menyalakan overlay global di query-nya membuat layar
-  // berkedip "loading" terus-menerus padahal grid sudah menampilkan data.
-  // Indikator yang relevan tetap ada di footer grid ({isLoading ?
-  // <LoadRowsRenderer /> : null}).
+  // TANPA dispatch(setProcessing()): overlay loading global hanya untuk mutasi.
+  // Grid berjendela menembak bulk fetch + prefetch; overlay di sini membuat
+  // layar berkedip terus. Indikatornya ada di footer grid (LoadRowsRenderer).
   return useQuery(
     ['panjarheader', filters],
     async () => await getAllPanjarHeaderFn(filters, signal),
@@ -86,16 +126,13 @@ export const useGetPanjarMuatanDetail = (
   } = {},
   signal?: AbortSignal
 ) => {
-  // Key 'panjarmuatandetail', BUKAN 'panjarheader'. Dulu detail memakai prefix
-  // yang sama dengan useGetAllPanjarHeader sehingga cache keduanya saling
-  // menimpa/membatalkan walau isinya tidak terkait.
+  // Key 'panjarmuatandetail' (bukan 'panjarheader') supaya cache header &
+  // detail tidak saling menimpa.
   return useQuery(
     ['panjarmuatandetail', id, filters],
     async () => await getPanjarMuatanDetailFn(id!, filters, signal),
     {
-      // HARUS `&&`. Dengan `||`, `!signal?.aborted` bernilai true saat signal
-      // undefined sehingga query tetap jalan walau id kosong — request jadi
-      // `/panjarmuatandetail/0` dan backend menyaring panjar_id = '0'.
+      // Tanpa id header tidak ada yang perlu diambil.
       enabled: !!id && !signal?.aborted && (filters.page ?? 1) >= 1,
       staleTime: 0,
       cacheTime: 0
@@ -103,71 +140,25 @@ export const useGetPanjarMuatanDetail = (
   );
 };
 
-export const useGetPanjarBongkaranDetail = (
-  id?: string,
-  filters: {
-    page?: number;
-    limit?: number;
-    search?: string;
-    sortBy?: string;
-    sortDirection?: string;
-    filters?: {
-      nobukti?: string;
-      orderanmuatan_nobukti?: string;
-      estimasi?: string;
-      nominal?: string;
-      keterangan?: string;
-    };
-  } = {},
-  signal?: AbortSignal
-) => {
-  return useQuery(
-    ['panjarheader', id, filters],
-    async () => await getPanjarBongkaranDetailFn(id!, filters),
-    {
-      enabled: !!id || !signal?.aborted // Hanya aktifkan query jika tab aktif adalah "pengalamankerja"
-    }
-  );
-};
-
 export const useCreatePanjarHeader = () => {
-  const { setError } = useFormError(); // Mengambil setError dari context
+  const { setError } = useFormError();
   const queryClient = useQueryClient();
   const dispatch = useDispatch();
   const { alert } = useAlert();
 
   return useMutation(storePanjarHeaderFn, {
-    // before the mutation fn runs
     onMutate: () => {
       dispatch(setProcessing());
     },
     onSuccess: () => {
-      // on success, invalidate + clear loading
       invalidatePanjar(queryClient);
-      dispatch(setProcessed());
     },
-    onError: (error: AxiosError) => {
-      // on error, clear loading
-      const err = (error.response?.data as IErrorResponse) ?? {};
-
-      if (err !== undefined) {
-        const errorFields = Array.isArray(err.message) ? err.message : [];
-        if (err.statusCode === 400) {
-          // Iterasi error message dan set error di form
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
-            setError(path, err.message); // Update error di context
-          });
-        } else {
-          alert({
-            title: err.message ?? 'Gagal',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-        }
-      }
-      dispatch(setProcessed());
-    },
+    onError: (error: AxiosError) =>
+      handlePanjarMutationError(error, {
+        alert,
+        setError,
+        fallbackTitle: 'GAGAL MENYIMPAN DATA PANJAR'
+      }),
     onSettled: () => {
       dispatch(setProcessed());
     }
@@ -175,7 +166,7 @@ export const useCreatePanjarHeader = () => {
 };
 
 export const useUpdatePanjarHeader = () => {
-  const { setError } = useFormError(); // Mengambil setError dari context
+  const { setError } = useFormError();
   const queryClient = useQueryClient();
   const dispatch = useDispatch();
   const { alert } = useAlert();
@@ -186,30 +177,13 @@ export const useUpdatePanjarHeader = () => {
     },
     onSuccess: () => {
       invalidatePanjar(queryClient);
-      dispatch(setProcessed());
     },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
-
-      if (errorResponse !== undefined) {
-        const errorFields = Array.isArray(errorResponse.message)
-          ? errorResponse.message
-          : [];
-
-        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0];
-            setError(path, err.message);
-          });
-        } else {
-          alert({
-            title: errorResponse.message ?? 'Gagal',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-        }
-      }
-    },
+    onError: (error: AxiosError) =>
+      handlePanjarMutationError(error, {
+        alert,
+        setError,
+        fallbackTitle: 'GAGAL MENGUBAH DATA PANJAR'
+      }),
     onSettled: () => {
       dispatch(setProcessed());
     }
@@ -217,6 +191,7 @@ export const useUpdatePanjarHeader = () => {
 };
 
 export const useDeletePanjarHeader = () => {
+  const { setError } = useFormError();
   const queryClient = useQueryClient();
   const { alert } = useAlert();
 
@@ -224,15 +199,11 @@ export const useDeletePanjarHeader = () => {
     onSuccess: () => {
       invalidatePanjar(queryClient);
     },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
-      if (errorResponse !== undefined) {
-        alert({
-          title: errorResponse.message ?? 'Gagal',
-          variant: 'danger',
-          submitText: 'OK'
-        });
-      }
-    }
+    onError: (error: AxiosError) =>
+      handlePanjarMutationError(error, {
+        alert,
+        setError,
+        fallbackTitle: 'GAGAL MENGHAPUS DATA PANJAR'
+      })
   });
 };

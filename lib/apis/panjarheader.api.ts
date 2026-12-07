@@ -3,7 +3,6 @@ import { GetParams } from '../types/all.type';
 import { api2 } from '../utils/AxiosInstance';
 import { panjarHeaderInput } from '../validations/panjarheader.validation';
 import {
-  IAllPanjarBongkaranDetail,
   IAllPanjarHeader,
   IAllPanjarMuatanDetail
 } from '../types/panjarheader.type';
@@ -14,7 +13,7 @@ interface UpdatePanjarHeaderParams {
 }
 
 interface validationFields {
-  aksi: string;
+  aksi: 'EDIT' | 'DELETE';
   value: number | string;
 }
 
@@ -24,7 +23,7 @@ export const getAllPanjarHeaderFn = async (
 ): Promise<IAllPanjarHeader> => {
   try {
     const queryParams = buildQueryParams(filters);
-    const response = await api2.get('panjarheader', {
+    const response = await api2.get('/panjarheader', {
       params: queryParams,
       signal
     });
@@ -40,37 +39,19 @@ export const getAllPanjarHeaderFn = async (
   }
 };
 
-export const getPanjarHeaderByIdFn = async (id: any) => {
-  try {
-    const response = await api2.get(`/panjarheader/${id}`);
-    return response.data;
-  } catch (error) {
-    console.error('Error to get data Panjar header by id in api fe', error);
-    throw new Error('Error to get data Panjar header by id in api fe');
-  }
-};
-
+/**
+ * Detail satu panjar: GET /panjarmuatandetail?panjar_id=<id header>. Tanpa
+ * limit = semua rincian (dipakai form edit).
+ */
 export const getPanjarMuatanDetailFn = async (
   id: string,
   filters: GetParams = {},
   signal?: AbortSignal
 ): Promise<IAllPanjarMuatanDetail> => {
   const queryParams = buildQueryParams(filters);
-  const response = await api2.get(`/panjarmuatandetail/${id}`, {
-    params: queryParams,
+  const response = await api2.get('/panjarmuatandetail', {
+    params: { ...queryParams, panjar_id: id },
     signal
-  });
-
-  return response.data;
-};
-
-export const getPanjarBongkaranDetailFn = async (
-  id: string,
-  filters: GetParams = {}
-): Promise<IAllPanjarBongkaranDetail> => {
-  const queryParams = buildQueryParams(filters);
-  const response = await api2.get(`/panjarbongkarandetail/${id}`, {
-    params: queryParams
   });
 
   return response.data;
@@ -90,33 +71,15 @@ export const updatePanjarHeaderFn = async ({
 };
 
 export const deletePanjarHeaderFn = async (id: string) => {
-  try {
-    const response = await api2.delete(`panjarheader/${id}`);
-
-    return response;
-  } catch (error) {
-    console.error('Error deleting panjar header in api fe:', error);
-    throw error;
-  }
+  const response = await api2.delete(`/panjarheader/${id}`);
+  return response.data;
 };
 
+/** EDIT mengambil kunci edit (5 menit); DELETE ditolak bila dikunci user lain. */
 export const checkValidationPanjarHeaderFn = async (
   fields: validationFields
 ) => {
   const response = await api2.post(`/panjarheader/check-validation`, fields);
 
   return response;
-};
-
-export const exportPanjarHeaderFn = async (id: string): Promise<any> => {
-  try {
-    const response = await api2.get(`/panjarheader/export/${id}`, {
-      responseType: 'blob' // Pastikan respon dalam bentuk Blob
-    });
-
-    return response.data; // Return the Blob file from response
-  } catch (error) {
-    console.error('Error exporting data panjar header:', error);
-    throw new Error('Failed to export data panjar header');
-  }
 };

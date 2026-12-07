@@ -8,15 +8,13 @@ import {
   FormLabel,
   FormMessage
 } from '@/components/ui/form';
-import { Button } from '@/components/ui/button';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '@/lib/store/store';
 import LookUp from '@/components/custom-ui/LookUp';
 import FormFooterButtons from '@/components/custom-ui/FormFooterButtons';
 import { Input } from '@/components/ui/input';
 import { IoMdClose } from 'react-icons/io';
-import { FaSave } from 'react-icons/fa';
 import { setSubmitClicked } from '@/lib/store/lookupSlice/lookupSlice';
 
 const FormJenisMuatan = ({
@@ -38,7 +36,9 @@ const FormJenisMuatan = ({
       required: true,
       selectedRequired: false,
       endpoint: 'parameter?grp=status+aktif',
-      label: 'status aktif',
+      label: 'STATUS AKTIF',
+      // Kunci data yang di-bootstrap page.tsx; tanpa ini LookUp selalu fetch.
+      reduxKey: 'STATUS AKTIF',
       singleColumn: true,
       pageSize: 20,
       dataToPost: 'id',
@@ -125,12 +125,12 @@ const FormJenisMuatan = ({
         <div className="flex items-center justify-between bg-background-form-header px-2 py-2">
           <h2 className="text-sm font-semibold">
             {mode === 'add'
-              ? 'Add Jenis Muatan'
+              ? 'Add Jenis Muatan '
               : mode === 'edit'
-              ? 'Edit Jenis Muatan'
+              ? 'Edit Jenis Muatan '
               : mode === 'delete'
-              ? 'Delete Jenis Muatan'
-              : 'View Jenis Muatan'}
+              ? 'Delete Jenis Muatan '
+              : 'View Jenis Muatan '}
           </h2>
           <div
             className="cursor-pointer rounded-md border border-zinc-200 bg-red-500 p-0 hover:bg-red-400"
@@ -171,7 +171,7 @@ const FormJenisMuatan = ({
                               {...field}
                               value={field.value ?? ''}
                               type="text"
-                              disabled={mode === 'view' || mode === 'delete'}
+                              readOnly={mode === 'view' || mode === 'delete'}
                             />
                           </FormControl>
                           <FormMessage />
@@ -197,7 +197,7 @@ const FormJenisMuatan = ({
                               {...field}
                               value={field.value ?? ''}
                               type="text"
-                              disabled={mode === 'view' || mode === 'delete'}
+                              readOnly={mode === 'view' || mode === 'delete'}
                             />
                           </FormControl>
                           <FormMessage />
@@ -207,7 +207,10 @@ const FormJenisMuatan = ({
                   />
                   <div className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
                     <div className="w-full lg:w-[15%]">
-                      <FormLabel className="text-sm font-semibold">
+                      <FormLabel
+                        required={true}
+                        className="text-sm font-semibold"
+                      >
                         Status Aktif
                       </FormLabel>
                     </div>
@@ -219,6 +222,7 @@ const FormJenisMuatan = ({
                           lookupValue={(id) =>
                             forms.setValue('statusaktif', id)
                           }
+                          inputLookupValue={forms.getValues('statusaktif')}
                           lookupNama={forms.getValues('statusaktif_text')}
                           disabled={mode === 'view' || mode === 'delete'}
                         />
@@ -232,7 +236,6 @@ const FormJenisMuatan = ({
         </div>
         <FormFooterButtons
           mode={mode}
-          deleteMode={mode === 'delete'}
           onSave={() => {
             onSubmit(false);
             dispatch(setSubmitClicked(true));
@@ -245,6 +248,7 @@ const FormJenisMuatan = ({
           isLoadingCreate={isLoadingCreate}
           isLoadingUpdate={isLoadingUpdate}
           isLoadingDelete={isLoadingDelete}
+          deleteMode={mode === 'delete'}
         />
       </DialogContent>
     </Dialog>

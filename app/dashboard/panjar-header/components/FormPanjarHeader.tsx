@@ -31,6 +31,7 @@ import { PanjarMuatanDetail } from '@/lib/types/panjarheader.type';
 import { useGetPanjarMuatanDetail } from '@/lib/server/usePanjarheader';
 import { api2 } from '@/lib/utils/AxiosInstance';
 import { useShiftHorizontalScroll } from '@/hooks/use-shift-horizontal-scroll';
+import { useFormError } from '@/lib/hooks/formErrorContext';
 
 const FormPanjarHeader = ({
   popOver,
@@ -50,11 +51,7 @@ const FormPanjarHeader = ({
   // react-remove-scroll bawaan Radix Dialog membatalkan wheel-nya.
   useShiftHorizontalScroll();
 
-  const [dataGridKey, setDataGridKey] = useState(0);
-  const [editingRowId, setEditingRowId] = useState(0); // Menyimpan ID baris yang sedang diedit
-  const [editableValues, setEditableValues] = useState<Map<number, string>>(
-    new Map()
-  ); // Nilai yang sedang diedit untuk setiap baris
+  const [dataGridKey] = useState(0);
   const [rows, setRows] = useState<
     (PanjarMuatanDetail | (Partial<PanjarMuatanDetail> & { isNew: boolean }))[]
   >([]);
@@ -64,7 +61,10 @@ const FormPanjarHeader = ({
   const formRef = useRef<HTMLFormElement | null>(null); // Ref untuk form
   const openName = useSelector((state: RootState) => state.lookup.openName);
   const headerData = useSelector((state: RootState) => state.header.headerData);
-  const { committed } = useSelector((state: RootState) => state.filter);
+  // Error 400 dari backend (per field, termasuk 'details.N.field'). LookUp
+  // tidak membaca context ini sendiri, jadi diteruskan lewat errorMessage.
+  const { errors: apiErrors } = useFormError();
+  const readOnly = mode === 'view' || mode === 'delete';
   const panjarId = headerData?.id ? String(headerData.id) : undefined;
 
   // Tanpa filter/limit = ambil SELURUH detail panjar terpilih (service
@@ -91,7 +91,7 @@ const FormPanjarHeader = ({
       endpoint: 'JenisOrderan',
       label: 'JENIS ORDERAN',
       singleColumn: true,
-      disabled: true,
+      disabled: readOnly,
       pageSize: 20,
       postData: 'nama',
       dataToPost: 'id'
@@ -108,25 +108,23 @@ const FormPanjarHeader = ({
       label: 'BIAYA EMKL',
       singleColumn: true,
       pageSize: 20,
-      disabled: mode === 'view' || mode === 'delete' ? true : false,
+      disabled: readOnly,
       postData: 'nama',
       dataToPost: 'id'
     }
   ];
 
-  // jenisorder_id sekarang uuid v7 bertipe text. Sumbernya: nilai form (diisi
-  // dari baris header saat edit/view, atau dari filter yang aktif saat add).
-  // Konstanta JENISORDER* lama (angka 1..4) sudah TIDAK ada di database, jadi
-  // memakainya membuat lookup orderan selalu kosong.
-  const jenisOrderan =
-    forms.watch('jenisorder_id') || committed.jenisOrderan || '';
+  // jenisorder_id = uuid v7 bertipe text, dari nilai form (baris header saat
+  // edit/view, default MUATAN saat add). Backend /orderanheader saat ini selalu
+  // mengembalikan orderan muatan, sesuai tabel panjarmuatandetail.
+  const jenisOrderan = forms.watch('jenisorder_id') || '';
   const lookupOrderan = [
     {
       columns: [{ key: 'nobukti', name: 'NO BUKTI' }],
       labelLookup: 'ORDERAN LOOKUP',
       required: true,
       selectedRequired: false,
-      disabled: mode === 'view' || mode === 'delete' ? true : false,
+      disabled: readOnly,
       endpoint: `orderanheader?jenisOrderan=${jenisOrderan}`,
       singleColumn: true,
       pageSize: 20,
@@ -155,37 +153,37 @@ const FormPanjarHeader = ({
     ]);
   };
 
+  // Detail boleh kosong (panjar tanpa rincian = total 0): baris terakhir pun
+  // boleh dihapus. Baris tersimpan yang dihapus di sini ikut dihapus backend
+  // saat disimpan karena tidak terkirim lagi.
   const deleteRow = (index: number) => {
-    setRows((prevRows) => {
-      const remaining = prevRows.filter((_, i) => i !== index);
-      if (remaining.some((row) => row.id !== 'add_row')) return remaining;
-
-      // detail tidak boleh kosong, sisakan 1 baris default
-      return [
-        {
-          id: '',
-          nobukti: '',
-          panjar_id: '',
-          orderanmuatan_id: '',
-          orderanmuatan_nobukti: '',
-          estimasi: '0',
-          nominal: '0',
-          keterangan: '',
-          isNew: true
-        },
-        ...remaining
-      ];
-    });
+    setRows((prevRows) => prevRows.filter((_, i) => i !== index));
   };
 
   const inputStopPropagation = (e: React.KeyboardEvent) => {
     e.stopPropagation();
   };
 
-  const totalNominal = rows.reduce(
+  const dataRows = rows.filter((row) => row.id !== 'add_row');
+  const totalEstimasi = dataRows.reduce(
+    (acc, row) =>
+      acc + (row.estimasi ? parseCurrency(String(row.estimasi)) : 0),
+    0
+  );
+  const totalNominal = dataRows.reduce(
     (acc, row) => acc + (row.nominal ? parseCurrency(String(row.nominal)) : 0),
     0
   );
+
+  /** Error baris: hasil zod di form dulu, lalu error 400 dari backend. */
+  const rowError = (rowIdx: number, field: string): string | undefined => {
+    const formError = (
+      forms.formState.errors?.details as
+        | Record<number, Record<string, { message?: string }>>
+        | undefined
+    )?.[rowIdx]?.[field]?.message;
+    return formError ?? apiErrors[`details.${rowIdx}.${field}`];
+  };
 
   const handleInputChange = (
     index: number,
@@ -194,15 +192,16 @@ const FormPanjarHeader = ({
   ) => {
     setRows((prevRows) => {
       const updatedData = [...prevRows];
-
-      updatedData[index][field] = value;
-
+      // Objek baris baru (bukan mutasi): DataGrid me-render ulang baris yang
+      // identitasnya berubah.
+      const updatedRow = { ...updatedData[index], [field]: value };
       if (
-        updatedData[index].isNew &&
-        Object.values(updatedData[index]).every((val) => val !== '')
+        updatedRow.isNew &&
+        Object.values(updatedRow).every((val) => val !== '')
       ) {
-        updatedData[index].isNew = false;
+        updatedRow.isNew = false;
       }
+      updatedData[index] = updatedRow;
 
       return updatedData;
     });
@@ -228,7 +227,8 @@ const FormPanjarHeader = ({
               <div className="m-0 flex h-full w-full cursor-pointer items-center justify-center p-0 text-xs">
                 <button
                   type="button"
-                  className="items-center justify-center rounded bg-transparent text-[#076fde]"
+                  disabled={readOnly}
+                  className="items-center justify-center rounded bg-transparent text-[#076fde] disabled:opacity-50"
                   onClick={addRow}
                 >
                   <FaRegSquarePlus className="text-2xl" />
@@ -237,10 +237,6 @@ const FormPanjarHeader = ({
             );
           }
 
-          // Otherwise, render the delete button for rows with data
-          const rowIndex = rows.findIndex(
-            (row) => String(row.id) === String(props.row.id)
-          );
           return (
             <div className="m-0 flex h-full w-full cursor-pointer items-center justify-center p-0 text-xs">
               <button
@@ -265,7 +261,8 @@ const FormPanjarHeader = ({
         colSpan: (args) => {
           // If it's the "Add Row" row, span across multiple columns
           if (args.type === 'ROW' && args.row.isAddRow) {
-            return 3; // Spanning the "Add Row" button across 3 columns (adjust as needed)
+            // NO + NO BUKTI ORDERAN; sel estimasi & nominal menampilkan totalnya.
+            return 2;
           }
           return undefined; // For other rows, no column spanning
         },
@@ -306,17 +303,33 @@ const FormPanjarHeader = ({
                   <LookUp
                     key={index}
                     {...orderan}
-                    label={`ORDERAN ${props.rowIdx + 1}`} // Ensure you use row.id or rowIdx for unique labeling
+                    label={`ORDERAN ${props.rowIdx + 1}`}
+                    errorMessage={rowError(
+                      props.rowIdx,
+                      'orderanmuatan_nobukti'
+                    )}
                     lookupValue={(id) => {
-                      handleInputChange(props.rowIdx, 'orderanmuatan_id', id); // Use props.rowIdx to get the correct index
+                      handleInputChange(
+                        props.rowIdx,
+                        'orderanmuatan_id',
+                        id ?? ''
+                      );
                     }}
                     onSelectRow={(val) =>
                       handleInputChange(
                         props.rowIdx,
                         'orderanmuatan_nobukti',
-                        val?.nobukti
+                        val?.nobukti ?? ''
                       )
                     }
+                    onClear={() => {
+                      handleInputChange(props.rowIdx, 'orderanmuatan_id', '');
+                      handleInputChange(
+                        props.rowIdx,
+                        'orderanmuatan_nobukti',
+                        ''
+                      );
+                    }}
                     lookupNama={
                       props.row.orderanmuatan_nobukti
                         ? String(props.row.orderanmuatan_nobukti)
@@ -341,22 +354,13 @@ const FormPanjarHeader = ({
         ),
         renderCell: (props: any) => {
           const rowIdx = props.rowIdx;
-          let raw = props.row.estimasi ?? '0'; // Nilai estimasi awal
-
-          // if (typeof raw === 'number') {
-          //   // Cek jika raw belum diformat dengan tanda koma, kemudian format
-          //   raw = raw.toString(); // Mengonversi estimasi menjadi string
-          // }
-          // if (!raw.includes(',')) {
-          //   // Jika raw tidak mengandung tanda koma, format sebagai currency
-          //   raw = formatCurrency(parseFloat(raw)); // Gunakan formatCurrency jika belum ada koma
-          // }
+          const raw = props.row.estimasi ?? '0';
 
           return (
             <div className="m-0 flex h-full w-full cursor-pointer items-center p-0 text-xs">
               {props.row.isAddRow ? (
                 <div className="flex h-full w-full cursor-pointer items-center justify-end text-sm font-bold">
-                  {formatCurrency(totalNominal)}
+                  {formatCurrency(totalEstimasi)}
                 </div>
               ) : (
                 <FormField
@@ -368,7 +372,7 @@ const FormPanjarHeader = ({
                         <FormControl>
                           <InputCurrency
                             {...field}
-                            readOnly={mode === 'view' || mode === 'delete'}
+                            readOnly={readOnly}
                             value={String(raw ?? '0')}
                             onValueChange={(value) => {
                               field.onChange(value);
@@ -401,16 +405,7 @@ const FormPanjarHeader = ({
         ),
         renderCell: (props: any) => {
           const rowIdx = props.rowIdx;
-          let raw = props.row.nominal ?? '0'; // Nilai nominal awal
-
-          // if (typeof raw === 'number') {
-          //   // Cek jika raw belum diformat dengan tanda koma, kemudian format
-          //   raw = raw.toString(); // Mengonversi nominal menjadi string
-          // }
-          // if (!raw.includes(',')) {
-          //   // Jika raw tidak mengandung tanda koma, format sebagai currency
-          //   raw = formatCurrency(parseFloat(raw)); // Gunakan formatCurrency jika belum ada koma
-          // }
+          const raw = props.row.nominal ?? '0';
 
           return (
             <div className="m-0 flex h-full w-full cursor-pointer items-center p-0 text-xs">
@@ -428,7 +423,7 @@ const FormPanjarHeader = ({
                         <FormControl>
                           <InputCurrency
                             {...field}
-                            readOnly={mode === 'view' || mode === 'delete'}
+                            readOnly={readOnly}
                             value={String(raw ?? '0')}
                             onValueChange={(value) => {
                               field.onChange(value);
@@ -482,45 +477,19 @@ const FormPanjarHeader = ({
                 />
               )}
             </div>
-            // <div>
-            //   {props.row.isAddRow ? (
-            //     ''
-            //   ) : (
-            //     <FormField
-            //       name="keterangan"
-            //       control={forms.control}
-            //       render={({ field }) => (
-            //         <FormItem className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
-            //           <div className="flex flex-col lg:w-full">
-            //             <FormControl>
-
-            //                 <Input
-            //                   type="text"
-            //                   value={props.row.keterangan}
-            //                   onKeyDown={inputStopPropagation}
-            //                   onClick={(e) => e.stopPropagation()}
-            //                   onChange={(e) =>
-            //                     handleInputChange(
-            //                       props.rowIdx,
-            //                       'keterangan',
-            //                       e.target.value
-            //                     )
-            //                   }
-            //                   className="h-2 min-h-9 w-full rounded border border-gray-300"
-            //                 />
-            //             </FormControl>
-            //             <FormMessage />
-            //           </div>
-            //         </FormItem>
-            //       )}
-            //     />
-            //   )}
-            // </div>
           );
         }
       }
     ];
-  }, [rows, editingRowId, editableValues]);
+    // errors & mode ikut: pesan error baris & status readOnly dibaca di sel.
+  }, [
+    rows,
+    mode,
+    jenisOrderan,
+    apiErrors,
+    forms.formState.errors,
+    forms.formState.submitCount
+  ]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -627,9 +596,13 @@ const FormPanjarHeader = ({
         ...formattedRows,
         { isAddRow: true, id: 'add_row', isNew: false } // Always add the "Add Row" button row at the end
       ]);
+    } else if (mode !== 'add') {
+      // Panjar tanpa rincian: cukup baris total/tombol tambah. Baris kosong di
+      // sini akan ditolak validasi saat disimpan (orderan wajib diisi).
+      setRows([{ isAddRow: true, id: 'add_row', isNew: false }]);
     } else {
       setRows([
-        // If no data, add one editable row and the "Add Row" button row at the end
+        // Mode add: satu baris isian kosong + baris tombol tambah.
         {
           id: '',
           nobukti: '',
@@ -659,19 +632,14 @@ const FormPanjarHeader = ({
     }
   }, [rows]);
 
+  // Default mode add: tgl hari ini & jenis order MUATAN (bisa diganti lewat
+  // LookUp). Form di-mount ulang setiap kali dibuka (key di grid), jadi efek ini
+  // juga jalan lagi setelah Save & Add.
   useEffect(() => {
     if (!popOver || mode !== 'add') return;
 
     forms.setValue('tglbukti', fmt(todayDate));
-
-    if (committed.jenisOrderan) {
-      forms.setValue('jenisorder_id', String(committed.jenisOrderan));
-      forms.setValue(
-        'jenisorder_nama',
-        committed.jenisOrderanNama || JENISORDERMUATANNAMA
-      );
-      return;
-    }
+    if (forms.getValues('jenisorder_id')) return;
 
     let cancelled = false;
     (async () => {
@@ -695,7 +663,7 @@ const FormPanjarHeader = ({
     return () => {
       cancelled = true;
     };
-  }, [popOver, mode, committed.jenisOrderan, committed.jenisOrderanNama]);
+  }, [popOver, mode]);
 
   return (
     <Dialog open={popOver} onOpenChange={setPopOver}>
@@ -814,6 +782,7 @@ const FormPanjarHeader = ({
                               }}
                               name="jenisorder_id"
                               forms={forms}
+                              errorMessage={apiErrors.jenisorder_id}
                               lookupNama={forms.getValues('jenisorder_nama')}
                             />
                           ))}
@@ -838,7 +807,6 @@ const FormPanjarHeader = ({
                             <LookUp
                               key={index}
                               {...props}
-                              disabled={mode == 'delete' || mode == 'view'}
                               lookupValue={(value: any) => {
                                 forms.setValue('biayaemkl_id', value);
                               }}
@@ -847,6 +815,7 @@ const FormPanjarHeader = ({
                               }}
                               name="biayaemkl_id"
                               forms={forms}
+                              errorMessage={apiErrors.biayaemkl_id}
                               lookupNama={forms.getValues('biayaemkl_nama')}
                             />
                           ))}
