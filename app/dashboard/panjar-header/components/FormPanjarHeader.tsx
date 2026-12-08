@@ -32,6 +32,8 @@ import { useGetPanjarMuatanDetail } from '@/lib/server/usePanjarheader';
 import { api2 } from '@/lib/utils/AxiosInstance';
 import { useShiftHorizontalScroll } from '@/hooks/use-shift-horizontal-scroll';
 import { useFormError } from '@/lib/hooks/formErrorContext';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { PANJAR_DETAIL_TAB } from './detailTabs';
 
 const FormPanjarHeader = ({
   popOver,
@@ -55,6 +57,13 @@ const FormPanjarHeader = ({
   const [rows, setRows] = useState<
     (PanjarMuatanDetail | (Partial<PanjarMuatanDetail> & { isNew: boolean }))[]
   >([]);
+  // Tab jenis detail yang aktif & kata kunci FILTER DETAIL. Filter hanya
+  // menyaring baris yang DITAMPILKAN: `rows` (sumber payload simpan) tetap
+  // utuh, karena baris yang tidak terkirim akan dihapus backend.
+  const [activeDetailTab, setActiveDetailTab] = useState<string>(
+    PANJAR_DETAIL_TAB.muatan.value
+  );
+  const [filterDetail, setFilterDetail] = useState('');
 
   const dispatch = useDispatch();
   const gridRef = useRef<DataGridHandle>(null);
@@ -146,6 +155,9 @@ const FormPanjarHeader = ({
       isNew: true
     };
 
+    // Baris baru masih kosong sehingga pasti tidak cocok dengan filter;
+    // kosongkan filter supaya baris yang baru ditambah terlihat.
+    setFilterDetail('');
     setRows((prevRows) => [
       ...prevRows.slice(0, prevRows.length - 1),
       newRow,
@@ -174,6 +186,39 @@ const FormPanjarHeader = ({
     (acc, row) => acc + (row.nominal ? parseCurrency(String(row.nominal)) : 0),
     0
   );
+
+  // Baris yang tampil di grid. `sourceIdx` = posisi baris di `rows`, sama
+  // dengan indeks `details.N` di form & di error backend (baris tombol tambah
+  // selalu paling akhir). Sel WAJIB memakai sourceIdx, bukan props.rowIdx:
+  // saat filter aktif, rowIdx hanya posisi di daftar yang tersaring.
+  const filterKeyword = filterDetail.trim().toLowerCase();
+  const displayRows = useMemo(() => {
+    const keywordAngka = filterKeyword.replace(/,/g, '');
+    const cocok = (value: unknown) => {
+      const text = String(value ?? '').toLowerCase();
+      // Estimasi/nominal tampil berformat ("100,000.00"): "100000" juga cocok.
+      return (
+        text.includes(filterKeyword) ||
+        (keywordAngka !== '' && text.replace(/,/g, '').includes(keywordAngka))
+      );
+    };
+    return rows
+      .map((row, sourceIdx) => ({ ...row, sourceIdx }))
+      .filter(
+        (row) =>
+          !filterKeyword ||
+          row.id === 'add_row' ||
+          [
+            row.orderanmuatan_nobukti,
+            row.estimasi,
+            row.nominal,
+            row.keterangan
+          ].some(cocok)
+      );
+  }, [rows, filterKeyword]);
+  const shownDataRows = displayRows.filter(
+    (row) => row.id !== 'add_row'
+  ).length;
 
   /** Error baris: hasil zod di form dulu, lalu error 400 dari backend. */
   const rowError = (rowIdx: number, field: string): string | undefined => {
@@ -243,7 +288,7 @@ const FormPanjarHeader = ({
                 disabled={mode === 'view' || mode === 'delete'}
                 type="button"
                 className="rounded bg-transparent text-xs text-red-500"
-                onClick={() => deleteRow(props.rowIdx)}
+                onClick={() => deleteRow(props.row.sourceIdx)}
               >
                 <FaTrashAlt className="text-2xl" />
               </button>
@@ -278,7 +323,7 @@ const FormPanjarHeader = ({
             <div
               className={`flex h-full w-full cursor-pointer items-center ${justifyClass} text-sm font-normal`}
             >
-              {props.row.isAddRow ? 'TOTAL :' : props.rowIdx + 1}
+              {props.row.isAddRow ? 'TOTAL :' : props.row.sourceIdx + 1}
             </div>
           );
         }
@@ -303,29 +348,33 @@ const FormPanjarHeader = ({
                   <LookUp
                     key={index}
                     {...orderan}
-                    label={`ORDERAN ${props.rowIdx + 1}`}
+                    label={`ORDERAN ${props.row.sourceIdx + 1}`}
                     errorMessage={rowError(
-                      props.rowIdx,
+                      props.row.sourceIdx,
                       'orderanmuatan_nobukti'
                     )}
                     lookupValue={(id) => {
                       handleInputChange(
-                        props.rowIdx,
+                        props.row.sourceIdx,
                         'orderanmuatan_id',
                         id ?? ''
                       );
                     }}
                     onSelectRow={(val) =>
                       handleInputChange(
-                        props.rowIdx,
+                        props.row.sourceIdx,
                         'orderanmuatan_nobukti',
                         val?.nobukti ?? ''
                       )
                     }
                     onClear={() => {
-                      handleInputChange(props.rowIdx, 'orderanmuatan_id', '');
                       handleInputChange(
-                        props.rowIdx,
+                        props.row.sourceIdx,
+                        'orderanmuatan_id',
+                        ''
+                      );
+                      handleInputChange(
+                        props.row.sourceIdx,
                         'orderanmuatan_nobukti',
                         ''
                       );
@@ -353,7 +402,7 @@ const FormPanjarHeader = ({
           </div>
         ),
         renderCell: (props: any) => {
-          const rowIdx = props.rowIdx;
+          const rowIdx = props.row.sourceIdx;
           const raw = props.row.estimasi ?? '0';
 
           return (
@@ -404,7 +453,7 @@ const FormPanjarHeader = ({
           </div>
         ),
         renderCell: (props: any) => {
-          const rowIdx = props.rowIdx;
+          const rowIdx = props.row.sourceIdx;
           const raw = props.row.nominal ?? '0';
 
           return (
@@ -468,7 +517,7 @@ const FormPanjarHeader = ({
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) =>
                     handleInputChange(
-                      props.rowIdx,
+                      props.row.sourceIdx,
                       'keterangan',
                       e.target.value
                     )
@@ -700,6 +749,7 @@ const FormPanjarHeader = ({
                 // yang selalu truthy, sehingga modal salah dianggap "Save & Add".
                 onSubmit={(e) => {
                   e.preventDefault();
+                  setFilterDetail('');
                   onSubmit(false);
                 }}
                 className="flex h-full flex-col gap-6"
@@ -850,30 +900,87 @@ const FormPanjarHeader = ({
                     )}
                   />
 
-                  <div className="h-[400px] min-h-[400px]">
-                    <div className="flex h-[100%] w-full flex-col rounded-sm border border-border bg-background">
-                      <div className="flex h-[38px] w-full flex-row items-center rounded-t-sm border-b border-border bg-background-grid-header px-2"></div>
+                  {/* Satu tab per jenis detail (lihat PANJAR_DETAIL_TAB). */}
+                  <Tabs
+                    value={activeDetailTab}
+                    onValueChange={setActiveDetailTab}
+                    className="flex h-[440px] min-h-[440px] flex-col"
+                  >
+                    <TabsList className="flex w-full flex-row flex-wrap justify-start gap-1 rounded-t-sm border border-b-0 border-border bg-background-grid-header">
+                      <TabsTrigger value={PANJAR_DETAIL_TAB.muatan.value}>
+                        {PANJAR_DETAIL_TAB.muatan.label}
+                      </TabsTrigger>
+                    </TabsList>
 
-                      <DataGrid
-                        key={dataGridKey}
-                        ref={gridRef}
-                        columns={columns as any[]}
-                        defaultColumnOptions={{
-                          sortable: true,
-                          resizable: true
-                        }}
-                        rows={rows}
-                        headerRowHeight={30}
-                        rowHeight={60}
-                        renderers={{ noRowsFallback: <EmptyRowsRenderer /> }}
-                        className={`${
-                          isDark ? 'rdg-dark' : 'rdg-light'
-                        } fill-grid`}
-                        enableVirtualization={false}
-                      />
-                      <div className="flex flex-row justify-between border border-x-0 border-b-0 border-border bg-background-grid-header p-2"></div>
-                    </div>
-                  </div>
+                    <TabsContent
+                      value={PANJAR_DETAIL_TAB.muatan.value}
+                      className="mt-0 min-h-0 flex-1"
+                    >
+                      <div className="flex h-[100%] w-full flex-col rounded-sm border border-border bg-background">
+                        <div className="flex h-[38px] w-full flex-row items-center gap-2 rounded-t-sm border-b border-border bg-background-grid-header px-2">
+                          <label
+                            htmlFor="panjar-filter-detail"
+                            className="whitespace-nowrap text-xs"
+                          >
+                            FILTER DETAIL :
+                          </label>
+                          <div className="relative flex w-[250px] flex-row items-center">
+                            <Input
+                              id="panjar-filter-detail"
+                              value={filterDetail}
+                              autoComplete="off"
+                              placeholder="Cari baris detail"
+                              className="h-[28px] w-[250px] rounded-sm pr-8"
+                              onChange={(e) => setFilterDetail(e.target.value)}
+                              // Enter di sini = menyaring, bukan submit (SAVE).
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') e.preventDefault();
+                              }}
+                            />
+                            {filterDetail !== '' && (
+                              <button
+                                type="button"
+                                aria-label="Hapus filter detail"
+                                className="absolute right-2 text-gray-500"
+                                onClick={() => setFilterDetail('')}
+                              >
+                                <FaTimes />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <DataGrid
+                          key={dataGridKey}
+                          ref={gridRef}
+                          columns={columns as any[]}
+                          defaultColumnOptions={{
+                            sortable: true,
+                            resizable: true
+                          }}
+                          rows={displayRows}
+                          // Key per baris asli: komponen sel (LookUp, input)
+                          // tetap milik baris yang sama saat filter berubah.
+                          // Tanpa filter sama dengan key bawaan (rowIdx).
+                          rowKeyGetter={(row) => row.sourceIdx}
+                          headerRowHeight={30}
+                          rowHeight={60}
+                          renderers={{ noRowsFallback: <EmptyRowsRenderer /> }}
+                          className={`${
+                            isDark ? 'rdg-dark' : 'rdg-light'
+                          } fill-grid`}
+                          enableVirtualization={false}
+                        />
+                        <div className="flex h-[33px] flex-row items-center justify-between border border-x-0 border-b-0 border-border bg-background-grid-header px-2">
+                          <span className="text-xs">
+                            {filterKeyword
+                              ? `Menampilkan ${shownDataRows} dari ${dataRows.length} baris detail`
+                              : ''}
+                          </span>
+                        </div>
+                      </div>
+                    </TabsContent>
+                  </Tabs>
                 </div>
               </form>
             </Form>
@@ -882,10 +989,14 @@ const FormPanjarHeader = ({
         <FormFooterButtons
           mode={mode}
           onSave={() => {
+            // Tampilkan semua baris supaya error validasi baris yang sedang
+            // tersaring ikut terlihat.
+            setFilterDetail('');
             onSubmit(false);
             dispatch(setSubmitClicked(true));
           }}
           onSaveAndAdd={() => {
+            setFilterDetail('');
             onSubmit(true);
             dispatch(setSubmitClicked(true));
           }}
