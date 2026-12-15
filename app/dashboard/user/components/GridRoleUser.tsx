@@ -27,7 +27,13 @@ import {
   resetGridConfig,
   saveGridConfig
 } from '@/lib/utils';
+import { FaFileExport, FaPrint } from 'react-icons/fa';
 import { ImSpinner2 } from 'react-icons/im';
+import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
+import {
+  generateUserRoleExportFn,
+  generateUserRoleReportFn
+} from '@/lib/apis/report.api';
 import { resetUser, setUser } from '@/lib/store/userSlice/userSlice';
 import { Button } from '@/components/ui/button';
 import { useTheme } from 'next-themes';
@@ -52,6 +58,7 @@ const GridRoleUser = () => {
     refetch
   } = useGetUserRole(roleUserDetail?.id ?? '');
   const dispatch = useDispatch();
+  const { generateReport, generateExport } = useReportPdfContext();
   const [columnsOrder, setColumnsOrder] = useState<readonly number[]>([]);
   const [columnsWidth, setColumnsWidth] = useState<{ [key: string]: number }>(
     {}
@@ -100,9 +107,10 @@ const GridRoleUser = () => {
         ),
         renderCell: (props: any) => {
           // Grid ini tidak berjendela: seluruh role milik satu user dimuat
-          // sekaligus, jadi nomornya cukup index di `rows`.
-          const index = rows.findIndex((r) => r.id === props.row.id);
-          const nomor = index === -1 ? '—' : index + 1;
+          // sekaligus, jadi rowIdx SUDAH nomor barisnya. Jangan findIndex per
+          // sel seperti grid berjendela: virtualisasi di grid ini mati, jadi
+          // 501 sel x cari di 501 baris = 251 ribu perbandingan tiap render.
+          const nomor = props.rowIdx + 1;
           return (
             <div
               title={String(nomor)}
@@ -226,7 +234,9 @@ const GridRoleUser = () => {
         }
       }
     ];
-  }, [rows]);
+    // Tanpa dependency: tidak ada sel yang membaca `rows` lagi, jadi kolomnya
+    // tidak perlu dirakit ulang tiap kali 501 barisnya berubah.
+  }, []);
   function handleCellClick(args: CellClickArgs<Row>) {
     const clickedRow = args.row;
     const rowIndex = rows.findIndex((r) => r.id === clickedRow.id);
@@ -234,9 +244,9 @@ const GridRoleUser = () => {
       setSelectedRow(rowIndex);
     }
   }
-  function getRowClass(row: Row) {
-    const rowIndex = rows.findIndex((r) => r.id === row.id);
-    return rowIndex === selectedRow ? 'selected-row' : '';
+  function getRowClass(row: Row, rowIdx: number) {
+    // rowIdx dari grid, bukan findIndex: alasannya sama dengan kolom No.
+    return rowIdx === selectedRow ? 'selected-row' : '';
   }
   const onColumnResize = (index: number, width: number) => {
     // 1) Dapatkan key kolom yang di-resize
@@ -299,6 +309,43 @@ const GridRoleUser = () => {
       forms.setValue('username', roleUserDetail?.username as unknown as string);
     }
     setPopOver(true);
+  };
+
+  // Payload cuma userId + sort: grid ini tidak berjendela dan tidak punya
+  // filter per kolom. userId WAJIB karena userrole tabel pivot.
+  const handleExportExcel = async () => {
+    const userId = String(roleUserDetail?.id ?? '');
+    if (!userId) return;
+
+    await generateExport({
+      label: 'Export User Role',
+      payload: {
+        userId,
+        sortBy: 'rolename',
+        sortDirection: 'asc' as const
+      },
+      apiFn: generateUserRoleExportFn
+    });
+  };
+
+  const handleReport = async () => {
+    const userId = String(roleUserDetail?.id ?? '');
+    if (!userId) return;
+
+    await generateReport({
+      label: 'User Role',
+      payload: {
+        mrtName: 'LaporanUserRole.mrt',
+        userId,
+        sortBy: 'rolename',
+        sortDirection: 'asc' as const
+        // judullaporan dibiarkan kosong: backend menyusunnya dari nama user di
+        // view, jadi tidak ikut rusak kalau bentuk field user di redux berubah.
+      },
+      apiFn: generateUserRoleReportFn,
+      // Tombol Export di viewer memakai user yang sama.
+      onExport: () => handleExportExcel()
+    });
   };
 
   const handleClickOutside = (event: MouseEvent) => {
@@ -434,7 +481,27 @@ const GridRoleUser = () => {
           </div>
         )}
         <div className="flex flex-row justify-between border border-x-0 border-b-0 border-border bg-background-grid-header p-2">
-          <ActionButton module="ROLE-USER" onEdit={handleEdit} />
+          <ActionButton
+            module="ROLE-USER"
+            onEdit={handleEdit}
+            customActions={[
+              {
+                label: 'Print',
+                icon: <FaPrint />,
+                onClick: () => handleReport(),
+                className: 'bg-cyan-500 hover:bg-cyan-700',
+                // Tanpa user terpilih tidak ada baris, dan backend menolak 400.
+                disabled: !roleUserDetail?.id
+              },
+              {
+                label: 'Export',
+                icon: <FaFileExport />,
+                onClick: () => handleExportExcel(),
+                className: 'bg-green-600 hover:bg-green-700',
+                disabled: !roleUserDetail?.id
+              }
+            ]}
+          />
           {isLoadingUserRole ? <LoadRowsRenderer /> : null}
         </div>
       </div>

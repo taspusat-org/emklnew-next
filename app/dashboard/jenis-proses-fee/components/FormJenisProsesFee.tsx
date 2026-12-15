@@ -232,10 +232,10 @@ const FormJenisProsesFee = ({
                             forms.setValue('statusaktif', id)
                           }
                           onSelectRow={(val) =>
-                            forms.setValue('statusaktif_nama', val.text)
+                            forms.setValue('statusaktif_text', val.text)
                           }
                           inputLookupValue={forms.getValues('statusaktif')}
-                          lookupNama={forms.getValues('statusaktif_nama')}
+                          lookupNama={forms.getValues('statusaktif_text')}
                         />
                       ))}
                     </div>

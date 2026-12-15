@@ -1,4 +1,4 @@
-import { AxiosError } from 'axios';
+import axios, { AxiosError } from 'axios';
 import { useDispatch } from 'react-redux';
 import { useAlert } from '../store/client/useAlert';
 import { IErrorResponse } from '../types/blheader.type';
@@ -65,7 +65,16 @@ export const useGetAllBlHeader = (
     {
       enabled: !signal?.aborted && (filters.page ?? 1) >= 1,
       staleTime: 0,
-      cacheTime: 0
+      cacheTime: 0,
+      // Pembatalan request BUKAN error: cancelPreviousRequest membatalkan
+      // request tiap kali filter/sort/search/halaman berganti, jadi itu
+      // kondisi normal. Tanpa penjaga ini react-query melaporkannya dan
+      // Next.js memunculkan overlay merah 'Request was cancelled'. Pola dari
+      // usePenerimaan.ts.
+      onError: (error: unknown) => {
+        const err = error as AxiosError;
+        if (axios.isCancel(err) || err?.code === 'ERR_CANCELED') return;
+      }
     }
   );
 };

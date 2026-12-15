@@ -32,12 +32,21 @@ export const getAllBlHeaderHeaderFn = async (
 
     return response.data;
   } catch (error) {
-    // Jika error karena abort, jangan log sebagai error
     if (signal?.aborted) {
-      throw new Error('Request was cancelled');
+      // Lempar ulang error ASLI, jangan dibungkus Error baru: membungkusnya
+      // menghapus kode ERR_CANCELED sehingga pemanggil tidak bisa lagi
+      // membedakan pembatalan yang disengaja (cancelPreviousRequest saat
+      // filter/sort/search berganti) dari kegagalan sungguhan. Pola ini
+      // mengikuti penerimaan.api.ts.
+      throw error;
     }
-    console.error('Error fetching Bl Header data:', error);
-    throw new Error('Failed to fetch Bl Header data');
+    // Jangan pakai console.error di sini. AxiosInstance sudah menangani &
+    // mencatat network error (sebagai console.warn) + menampilkan offline
+    // overlay. Memanggil console.error akan memunculkan overlay merah
+    // "Console Error" Next.js untuk error yang sebenarnya sudah ditangani
+    // (mis. saat backend port 5004 belum siap / sedang restart). Lempar ulang
+    // error aslinya supaya react-query tetap punya konteks status/response.
+    throw error;
   }
 };
 

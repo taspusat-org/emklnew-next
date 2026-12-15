@@ -16,5 +16,8 @@
   },
   "trado": {
     "statusaktif": "AKTIF"
+  },
+  "jenis-proses-fee": {
+    "statusaktif": "AKTIF"
   }
 }

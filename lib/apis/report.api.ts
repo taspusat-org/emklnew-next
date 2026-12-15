@@ -112,6 +112,22 @@ export interface ReportByIdJobPayload {
   judullaporan?: string;
 }
 
+export const generatePengeluaranEmklGantungHeaderReportFn = async (
+  payload: ReportByIdJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post(
+    '/pengeluaranemklgantungheader/report',
+    payload
+  );
+  return response.data;
+};
+
+export const generatePenerimaanEmklHeaderReportFn = async (
+  payload: ReportByIdJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/penerimaanemklheader/report', payload);
+  return response.data;
+};
 export const generateShippingInstructionReportFn = async (
   payload: ReportByIdJobPayload
 ): Promise<ReportJobResponse> => {
@@ -181,6 +197,14 @@ export const generateDaftarblExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {
   const response = await api2.post('/daftarbl/export', payload);
+  return response.data;
+};
+
+/** Export Excel Pengeluaran Emkl Gantung di background — lihat generateAlatbayarExportFn. */
+export const generatePengeluaranEmklGantungExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/pengeluaranemklgantung/export', payload);
   return response.data;
 };
 
@@ -302,6 +326,22 @@ export const generateLabaRugiKalkulasiExportFn = async (
   return response.data;
 };
 
+export const generatePengeluaranEmklGantungHeaderExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post(
+    '/pengeluaranemklgantungheader/export',
+    payload
+  );
+  return response.data;
+};
+
+export const generatePenerimaanEmklHeaderExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/penerimaanemklheader/export', payload);
+  return response.data;
+};
 export const generateShippingInstructionExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {
@@ -479,6 +519,14 @@ export const generateDaftarblReportFn = async (
   return response.data;
 };
 
+/** Cetak Laporan Pengeluaran Emkl Gantung di background — lihat generateAlatbayarReportFn. */
+export const generatePengeluaranEmklGantungReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/pengeluaranemklgantung/report', payload);
+  return response.data;
+};
+
 /** Cetak Laporan Divisi di background — lihat generateAlatbayarReportFn. */
 export const generateDivisiReportFn = async (
   payload: ReportJobPayload
@@ -523,5 +571,48 @@ export const generateTradoReportFn = async (
   payload: ReportJobPayload
 ): Promise<ReportJobResponse> => {
   const response = await api2.post('/trado/report', payload);
+  return response.data;
+};
+
+/** Cetak Laporan Jenis Proses Fee di background — lihat generateAlatbayarReportFn. */
+export const generateJenisProsesFeeReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/jenisprosesfee/report', payload);
+  return response.data;
+};
+
+/** Export Excel Jenis Proses Fee di background — lihat generateAlatbayarExportFn. */
+export const generateJenisProsesFeeExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/jenisprosesfee/export', payload);
+  return response.data;
+};
+
+/**
+ * Cetak & export User Role. Beda dengan modul master lain: userrole itu tabel
+ * pivot, barisnya hanya berarti dalam konteks satu user — `userId` WAJIB ikut,
+ * kalau tidak backend menolak (400) daripada memulangkan role semua user.
+ */
+export interface UserRoleReportPayload extends ReportJobPayload {
+  userId: string;
+}
+
+export interface UserRoleExportPayload extends ExportJobPayload {
+  userId: string;
+}
+
+export const generateUserRoleReportFn = async (
+  payload: UserRoleReportPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/userrole/report', payload);
+  return response.data;
+};
+
+export const generateUserRoleExportFn = async (
+  payload: UserRoleExportPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/userrole/export', payload);
   return response.data;
 };

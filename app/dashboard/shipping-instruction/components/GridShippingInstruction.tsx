@@ -89,6 +89,7 @@ import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
 import { useTheme } from 'next-themes';
 import { clearOnReload } from '@/lib/store/filterSlice/filterSlice';
 import { useGridRowNavigation } from '@/hooks/use-grid-row-navigation';
+import { NOMOR_CELL_BOX } from '@/constants/constant';
 import {
   Select,
   SelectContent,
@@ -198,6 +199,33 @@ const GridShippingInstruction = () => {
   const selectedRowRef = useRef<number>(0);
   const lastDispatchedId = useRef<string | null>(null);
   const pendingInitialFocusRef = useRef(true);
+  // Jangkar pilihan user. Header yang dikirim ke detail memakai jangkar ini,
+  // BUKAN rows[selectedRow] — saat window bergeser karena scroll, index tiap
+  // baris ikut bergeser sehingga rows[selectedRow] menunjuk baris lain.
+  // Jangkar hanya berpindah kalau user memang mengubah pilihan: klik baris,
+  // panah atas/bawah, atau setelah simpan.
+  const selectedRowIdRef = useRef<string | null>(null);
+  const selectedRowDataRef = useRef<ShippingInstruction | null>(null);
+  const headerClearedRef = useRef(false);
+  // Diisi setelah simpan: id baris yang harus difokuskan begitu data baru tiba.
+  const pendingFocusIdRef = useRef<string | null>(null);
+
+  const anchorSelection = (row?: ShippingInstruction | null) => {
+    if (!row) return;
+    selectedRowIdRef.current = String(row.id);
+    selectedRowDataRef.current = row;
+  };
+
+  const clearSelectionAnchor = () => {
+    selectedRowIdRef.current = null;
+    selectedRowDataRef.current = null;
+  };
+
+  // Baris yang dipakai tombol EDIT/DELETE/VIEW & form: jangkar dulu, baru
+  // index — supaya aksi tetap mengenai baris pilihan user walau window sudah
+  // bergeser jauh karena scroll.
+  const getSelectedRowData = (): ShippingInstruction | undefined =>
+    selectedRowDataRef.current ?? rows[selectedRow];
 
   useEffect(() => {
     selectedRowRef.current = selectedRow;
@@ -276,16 +304,24 @@ const GridShippingInstruction = () => {
     {
       ...filters,
       page: shouldBulkFetch ? bulkStartPage : currentPage,
-      limit: effectiveLimit
+      limit: effectiveLimit,
+      // Saat bulk fetch, awal window ditentukan offset absolut — bukan
+      // (page - 1) * limit. Tanpa ini window hanya bisa mulai di kelipatan
+      // WINDOW_SIZE, sehingga baris yang kebetulan ada di halaman terakhir
+      // menghasilkan window berisi satu baris saja.
+      ...(shouldBulkFetch
+        ? { customOffset: (bulkStartPage - 1) * filters.limit }
+        : {})
     },
     abortControllerRef.current?.signal
   );
 
-  // bulkPage = nomor window (1 = halaman 1..WINDOW_SIZE, 2 = berikutnya, dst).
-  const resetBufferingCache = (bulkPage = 1) => {
-    const logicalStartPage = (bulkPage - 1) * WINDOW_SIZE + 1;
+  // startPage = HALAMAN LOGIS awal window (boleh berapa saja, tidak harus
+  // kelipatan WINDOW_SIZE).
+  const resetBufferingCache = (startPage = 1) => {
+    const logicalStartPage = Math.max(1, startPage);
     setShouldBulkFetch(true);
-    setBulkStartPage(bulkPage);
+    setBulkStartPage(logicalStartPage);
     setPageDataCache(new Map());
     setVisiblePages(
       Array.from({ length: WINDOW_SIZE }, (_, i) => logicalStartPage + i)
@@ -294,6 +330,9 @@ const GridShippingInstruction = () => {
     setIsTransitioning(false);
     streamBufferRef.current = new Map();
     prefetchingPagesRef.current = new Set();
+    // Dataset dibangun ulang → jangkar lama tidak berlaku lagi; Row Combiner
+    // akan menjangkar ulang ke baris pertama window yang baru.
+    clearSelectionAnchor();
   };
 
   const { mutateAsync: createShippingInstruction, isLoading: isLoadingCreate } =
@@ -560,79 +599,73 @@ const GridShippingInstruction = () => {
       {
         key: 'nomor',
         name: 'NO',
-        width: 50,
+        width: 40,
         headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full flex-col items-center gap-1">
-            <div className="headers-cell h-[50%] items-center justify-center text-center">
-              <p className="text-sm font-normal">No.</p>
+        renderHeaderCell: () => (
+          // gap-1 WAJIB sama dengan kolom lain: dua anak h-[50%] + gap 4px
+          // melebihi tinggi container, keduanya menyusut 2px, dan garis bawah
+          // baris judul berhenti di H/2-2.
+          <div className="flex h-full w-full flex-col gap-1">
+            <div className="headers-cell h-[50%] w-full">
+              <p className="w-full text-center text-sm font-normal">No.</p>
             </div>
 
-            <div
-              className="flex h-[50%] w-full cursor-pointer items-center justify-center"
-              onClick={() => {
-                setFilters({
-                  ...filters,
-                  search: '',
-                  filters: {
-                    ...filterShippingInstruction
-                  }
-                }),
-                  setInputValue('');
-                setTimeout(() => {
-                  gridRef?.current?.selectCell({ rowIdx: 0, idx: 1 });
-                }, 0);
-              }}
-            >
-              <FaTimes className="bg-red-500 text-white" />
+            <div className={`h-[50%] w-[calc(100%+2px)] ${NOMOR_CELL_BOX}`}>
+              <div className="flex justify-center">
+                <Checkbox
+                  checked={isAllSelected}
+                  onCheckedChange={() => handleSelectAll()}
+                  id="header-checkbox"
+                />
+              </div>
+              <div
+                className="flex cursor-pointer items-center justify-center"
+                onClick={() => {
+                  setFilters({
+                    ...filters,
+                    search: '',
+                    filters: {
+                      ...filterShippingInstruction
+                    }
+                  }),
+                    setInputValue('');
+                  setTimeout(() => {
+                    gridRef?.current?.selectCell({ rowIdx: 0, idx: 1 });
+                  }, 0);
+                }}
+              >
+                <FaTimes className="bg-red-500 text-white" />
+              </div>
             </div>
           </div>
         ),
         renderCell: (props: any) => {
-          const localIndex = rows.findIndex((row) => row.id === props.row.id);
+          // Nomor ABSOLUT, bukan index dalam window. `rows` hanya memuat
+          // WINDOW_SIZE halaman yang sedang terlihat, jadi index lokal akan
+          // mengulang dari 1 tiap kali window bergeser.
+          const rowId = props.row.id;
+          const localIndex = rows.findIndex((row) => row.id === rowId);
           const absoluteNumber =
             localIndex === -1
               ? '—'
               : (minVisiblePage - 1) * filters.limit + localIndex + 1;
           return (
-            <div className="flex h-full w-full cursor-pointer items-center justify-center text-sm">
-              {absoluteNumber}
+            <div
+              className={`-ml-[5px] h-full w-[calc(100%+9px)] cursor-pointer ${NOMOR_CELL_BOX}`}
+            >
+              <div className="flex justify-center">
+                <Checkbox
+                  checked={checkedRows.has(rowId)}
+                  onCheckedChange={() => handleRowSelect(rowId)}
+                  id={`row-checkbox-${rowId}`}
+                />
+              </div>
+              <div className="flex justify-center text-sm">
+                {absoluteNumber}
+              </div>
             </div>
           );
         }
-      },
-      {
-        key: 'select',
-        name: '',
-        width: 50,
-        headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-            <div
-              className="headers-cell h-[50%]"
-              onContextMenu={(event) =>
-                setContextMenu(handleContextMenu(event))
-              }
-            ></div>
-            <div className="flex h-[50%] w-full items-center justify-center">
-              <Checkbox
-                checked={isAllSelected}
-                onCheckedChange={() => handleSelectAll()}
-                id="header-checkbox"
-                className="mb-2"
-              />
-            </div>
-          </div>
-        ),
-        renderCell: ({ row }: { row: ShippingInstruction }) => (
-          <div className="flex h-full items-center justify-center">
-            <Checkbox
-              checked={checkedRows.has(row.id)}
-              onCheckedChange={() => handleRowSelect(row.id)}
-              id={`row-checkbox-${row.id}`}
-            />
-          </div>
-        )
       },
       {
         key: 'nobukti',
@@ -1400,7 +1433,8 @@ const GridShippingInstruction = () => {
 
   const handleEdit = async () => {
     if (selectedRow !== null) {
-      const rowData = rows[selectedRow];
+      const rowData = getSelectedRowData();
+      if (!rowData) return;
       const result = await checkValidationShippingInstructionFn({
         aksi: 'EDIT',
         value: rowData.id
@@ -1468,7 +1502,8 @@ const GridShippingInstruction = () => {
 
       if (checkedRows.size === 0) {
         if (selectedRow !== null) {
-          const rowData = rows[selectedRow];
+          const rowData = getSelectedRowData();
+          if (!rowData) return;
 
           const result = await checkValidationShippingInstructionFn({
             aksi: 'DELETE',
@@ -1706,7 +1741,8 @@ const GridShippingInstruction = () => {
   const onSuccess = async (
     indexOnPage: any,
     pageNumber: any,
-    keepOpenModal: any = false
+    keepOpenModal: any = false,
+    savedId?: any
   ) => {
     dispatch(setClearLookup(true));
     clearError();
@@ -1722,16 +1758,34 @@ const GridShippingInstruction = () => {
         if (mode !== 'delete') {
           // Bangun ulang window dari halaman tempat baris hasil simpan berada.
           // Cache lama dibuang supaya tidak bercampur dengan data pasca-mutasi.
-          const targetBulkPage = Math.max(
-            1,
-            Math.ceil(pageNumber / WINDOW_SIZE)
-          );
-          const logicalStartPage = (targetBulkPage - 1) * WINDOW_SIZE + 1;
-          const rowIdxInWindow =
-            (pageNumber - logicalStartPage) * filters.limit + indexOnPage;
+          //
+          // `indexOnPage` sebenarnya dataIndex dari backend: index ABSOLUT di
+          // seluruh daftar terfilter, BUKAN index di dalam halaman. Rumus lama
+          // memperlakukannya sebagai index-per-halaman lalu menambahkan lagi
+          // offset halaman, sehingga fokusnya meleset jauh untuk baris di
+          // halaman kedua ke atas.
+          const absoluteIndex = Math.max(0, Number(indexOnPage) || 0);
+          const pageOfRow = Math.max(1, Number(pageNumber) || 1);
 
-          setCurrentPage(pageNumber);
-          resetBufferingCache(targetBulkPage);
+          // Window dibuat berakhir DI halaman baris tersebut. Kalau memakai
+          // window yang selalu dimulai di kelipatan WINDOW_SIZE, baris yang
+          // jatuh di halaman terakhir menghasilkan window berisi satu baris
+          // saja — dan karena tidak ada scrollbar, user tidak bisa scroll ke
+          // atas untuk melihat data sebelumnya.
+          const logicalStartPage = Math.max(1, pageOfRow - WINDOW_SIZE + 1);
+          const rowIdxInWindow = Math.max(
+            0,
+            absoluteIndex - (logicalStartPage - 1) * filters.limit
+          );
+
+          // Fokus baris hasil simpan dikunci lewat ID, bukan cuma index.
+          // Antara sekarang dan datangnya data baru, `rows` MASIH berisi window
+          // lama — kalau hanya mengandalkan index, effect dispatch akan
+          // menjangkar ke baris lama di posisi itu.
+          pendingFocusIdRef.current = savedId != null ? String(savedId) : null;
+
+          setCurrentPage(pageOfRow);
+          resetBufferingCache(logicalStartPage);
           setSelectedRow(rowIdxInWindow);
           selectedRowRef.current = rowIdxInWindow;
 
@@ -1763,7 +1817,7 @@ const GridShippingInstruction = () => {
     keepOpenModal = false
   ) => {
     clearError();
-    const selectedRowId = rows[selectedRow]?.id;
+    const selectedRowId = getSelectedRowData()?.id;
     try {
       dispatch(setProcessing());
       if (mode === 'delete') {
@@ -1771,19 +1825,55 @@ const GridShippingInstruction = () => {
           await deleteShippingInstruction(selectedRowId as unknown as string, {
             onSuccess: () => {
               setPopOver(false);
+
+              // Menghapus dari `rows` saja TIDAK cukup: Row Combiner menyusun
+              // ulang `rows` dari pageDataCache setiap kali cache/window
+              // berubah, jadi baris yang dihapus muncul lagi. Sumbernya harus
+              // ikut dibersihkan.
+
+              // 1. Baris yang sedang tampil
               setRows((prevRows) =>
                 prevRows.filter((row) => row.id !== selectedRowId)
               );
-              if (selectedRow === 0) {
-                setSelectedRow(selectedRow);
-                gridRef?.current?.selectCell({ rowIdx: selectedRow, idx: 1 });
-              } else {
-                setSelectedRow(selectedRow - 1);
-                gridRef?.current?.selectCell({
-                  rowIdx: selectedRow - 1,
-                  idx: 1
+
+              // 2. Cache seluruh halaman di window
+              setPageDataCache((prevCache) => {
+                const updated = new Map(prevCache);
+                updated.forEach((pageRows, pageNum) => {
+                  const filtered = pageRows.filter(
+                    (row) => row.id !== selectedRowId
+                  );
+                  if (filtered.length !== pageRows.length) {
+                    updated.set(pageNum, filtered);
+                  }
                 });
+                return updated;
+              });
+
+              // 3. Halaman yang sudah di-prefetch ke buffer
+              const newBuffer = new Map(streamBufferRef.current);
+              newBuffer.forEach((pageRows, pageNum) => {
+                const filtered = pageRows.filter(
+                  (row) => row.id !== selectedRowId
+                );
+                if (filtered.length !== pageRows.length) {
+                  newBuffer.set(pageNum, filtered);
+                }
+              });
+              streamBufferRef.current = newBuffer;
+
+              // 4. Fokus baris BERIKUTNYA lewat ID, bukan selectCell by-index:
+              // Row Combiner jalan lagi setelah cache berubah, dan tanpa
+              // pendingFocusIdRef fokusnya balik ke baris 0.
+              const nextFocusRow =
+                rows[selectedRow + 1] ?? rows[selectedRow - 1];
+              if (nextFocusRow) {
+                pendingFocusIdRef.current = String(nextFocusRow.id);
+              } else {
+                setSelectedRow(0);
+                selectedRowRef.current = 0;
               }
+              clearSelectionAnchor();
             }
           });
         }
@@ -1794,19 +1884,30 @@ const GridShippingInstruction = () => {
         const newOrder = await createShippingInstruction(
           {
             ...values,
+            // Mode ADD: semua id dipaksa '0' — STRING, bukan angka. Id di DB
+            // bertipe teks sejak migrasi UUID, dan DTO backend memakai
+            // z.string(); angka 0 di sini menimpa nilai yang sudah benar dari
+            // form dan membuat request ditolak.
             details: values.details.map((detail: any) => ({
               ...detail,
-              id: 0, //TAMBAHKAN id setiap detail jadi 0
-              detailsrincian: detail.detailsrincian.map((rincian: any) => ({
-                ...rincian,
-                id: 0 //TAMBAHKAN id setiap rincian jadi 0
-              }))
+              id: '0',
+              detailsrincian: (detail.detailsrincian ?? []).map(
+                (rincian: any) => ({
+                  ...rincian,
+                  id: '0'
+                })
+              )
             })),
             ...filters // Kirim filter ke body/payload
           },
           {
             onSuccess: (data) =>
-              onSuccess(data.dataIndex, data.pageNumber, keepOpenModal)
+              onSuccess(
+                data.dataIndex,
+                data.pageNumber,
+                keepOpenModal,
+                data.newItem?.id
+              )
           }
         );
 
@@ -1821,7 +1922,15 @@ const GridShippingInstruction = () => {
             id: selectedRowId as unknown as string,
             fields: { ...values, ...filters }
           },
-          { onSuccess: (data) => onSuccess(data.dataIndex, data.pageNumber) }
+          {
+            onSuccess: (data) =>
+              onSuccess(
+                data.dataIndex,
+                data.pageNumber,
+                false,
+                data.updatedData?.id ?? selectedRowId
+              )
+          }
         );
         queryClient.invalidateQueries('shippinginstruction');
       }
@@ -1894,11 +2003,17 @@ const GridShippingInstruction = () => {
 
   function handleCellClick(args: { row: ShippingInstruction }) {
     const clickedRow = args.row;
+    // args.row bisa undefined saat grid re-render di tengah pergeseran window
+    // (selectCell programatik menembak index yang barisnya sudah hilang).
+    if (!clickedRow) return;
     const rowIndex = rows.findIndex((r) => r.id === clickedRow.id);
     const foundRow = rows.find((r) => r.id === clickedRow?.id);
     if (rowIndex !== -1 && foundRow) {
       setSelectedRow(rowIndex);
+      // Klik = perubahan pilihan yang disengaja user → jangkar ikut pindah.
+      anchorSelection(foundRow);
       dispatch(setHeaderData(foundRow));
+      lastDispatchedId.current = foundRow.id;
     }
   }
 
@@ -2101,18 +2216,22 @@ const GridShippingInstruction = () => {
     const firstDataRowIndex = 0;
     const selectedRowId = rows[selectedRow]?.id;
 
+    // Panah atas/bawah = user memang memindahkan pilihan → jangkar ikut pindah
+    // (berbeda dengan scroll mouse yang hanya menggeser window).
+    const moveSelectionBy = (delta: number) => {
+      const nextRow = Math.min(
+        Math.max((selectedRowRef.current ?? 0) + delta, firstDataRowIndex),
+        rows.length - 1
+      );
+      selectedRowRef.current = nextRow;
+      setSelectedRow(nextRow);
+      anchorSelection(rows[nextRow]);
+    };
+
     if (event.key === 'ArrowDown') {
-      setSelectedRow((prev) => {
-        if (prev === null) return firstDataRowIndex;
-        const nextRow = Math.min(prev + 1, rows.length - 1);
-        return nextRow;
-      });
+      moveSelectionBy(1);
     } else if (event.key === 'ArrowUp') {
-      setSelectedRow((prev) => {
-        if (prev === null) return firstDataRowIndex;
-        const newRow = Math.max(prev - 1, firstDataRowIndex);
-        return newRow;
-      });
+      moveSelectionBy(-1);
     } else if (event.key === 'ArrowRight') {
       setSelectedCol((prev) => {
         return Math.min(prev + 1, columns.length - 1);
@@ -2186,6 +2305,11 @@ const GridShippingInstruction = () => {
     setRows([]);
     resetBufferingCache();
 
+    // Dataset dibangun ulang, jadi ini BUKAN pergeseran window. Kalau
+    // isPageTransitionRef masih menyala dari fetch sebelumnya, Row Combiner
+    // memilih cabang transisi dan selectCell tidak pernah dipanggil — grid
+    // tanpa fokus DOM, Ctrl+Home / Ctrl+End mati sampai user mengklik baris.
+    isPageTransitionRef.current = false;
     pendingInitialFocusRef.current = true;
 
     // ✅ Reset onReload setelah selesai diproses
@@ -2210,7 +2334,7 @@ const GridShippingInstruction = () => {
     const pageSize = filters.limit;
     const wasJumpingToLast = jumpToLastRef.current;
     const newCache = new Map<number, ShippingInstruction[]>();
-    const logicalStartPage = (bulkStartPage - 1) * WINDOW_SIZE + 1;
+    const logicalStartPage = bulkStartPage;
 
     for (let i = 0; i < WINDOW_SIZE; i++) {
       const pageData = bulkData.slice(i * pageSize, (i + 1) * pageSize);
@@ -2335,21 +2459,56 @@ const GridShippingInstruction = () => {
 
   // 3. Row Combiner — gabungkan halaman yang sedang terlihat jadi `rows`.
   useEffect(() => {
+    // Dedupe per id: setelah sebuah baris dihapus, halaman di server
+    // bergeser satu baris, sedangkan cache window masih memegang susunan
+    // lama — baris yang sama bisa muncul di dua halaman cache sekaligus dan
+    // react-data-grid melapor "two children with the same key".
     const combinedRows: ShippingInstruction[] = [];
+    const idTerpakai = new Set<string>();
     visiblePages?.forEach((page) => {
       const pageData = pageDataCache.get(page);
-      if (pageData) combinedRows.push(...pageData);
+      if (!pageData) return;
+      pageData.forEach((row) => {
+        const id = String(row.id);
+        if (idTerpakai.has(id)) return;
+        idTerpakai.add(id);
+        combinedRows.push(row);
+      });
     });
 
     if (combinedRows.length === 0) return;
 
     setRows(combinedRows);
 
+    // Fokus baris hasil simpan: cari berdasarkan ID di data yang BARU datang.
+    // Didahulukan supaya tidak tertimpa cabang lain, lalu `return` supaya
+    // window tidak ikut di-scroll ke baris 0.
+    if (pendingFocusIdRef.current != null) {
+      const idFokus = pendingFocusIdRef.current;
+      const idx = combinedRows.findIndex((r) => String(r.id) === idFokus);
+
+      if (idx >= 0) {
+        pendingFocusIdRef.current = null;
+        isPageTransitionRef.current = false;
+        selectedRowRef.current = idx;
+        setSelectedRow(idx);
+        anchorSelection(combinedRows[idx]);
+
+        setTimeout(() => {
+          gridRef.current?.scrollToCell?.({ rowIdx: idx, idx: 1 });
+          gridRef.current?.selectCell?.({ rowIdx: idx, idx: 1 });
+        }, 50);
+        return;
+      }
+      // Belum ketemu (data baru belum tiba) — biarkan menunggu putaran berikut.
+    }
+
     if (jumpToFirstRef.current) {
       // Ctrl+Home — selalu baris pertama window baru.
       jumpToFirstRef.current = false;
       selectedRowRef.current = 0;
       setSelectedRow(0);
+      anchorSelection(combinedRows[0]);
       setTimeout(() => {
         gridRef.current?.scrollToCell?.({ rowIdx: 0, idx: 1 });
         gridRef.current?.selectCell?.({ rowIdx: 0, idx: 1 });
@@ -2363,6 +2522,7 @@ const GridShippingInstruction = () => {
       const lastIdx = combinedRows.length - 1;
       selectedRowRef.current = lastIdx;
       setSelectedRow(lastIdx);
+      anchorSelection(combinedRows[lastIdx]);
       setTimeout(() => {
         gridRef.current?.scrollToCell?.({ rowIdx: lastIdx, idx: 1 });
         gridRef.current?.selectCell?.({ rowIdx: lastIdx, idx: 1 });
@@ -2372,18 +2532,36 @@ const GridShippingInstruction = () => {
 
     if (isPageTransitionRef.current) {
       isPageTransitionRef.current = false;
-      // Commit selectedRow yang sudah digeser BERSAMAAN dengan setRows, supaya
-      // highlight tidak berkedip di satu frame.
-      const targetRow = Math.min(
-        Math.max(selectedRowRef.current, 0),
-        combinedRows.length - 1
-      );
+      // Window bergeser: cari lagi baris yang dijangkar user berdasarkan ID.
+      // Kalau masih ada di window, index-nya dikoreksi supaya highlight tetap
+      // menempel di baris DATA yang sama. Commit selectedRow BERSAMAAN dengan
+      // setRows, supaya highlight tidak berkedip di satu frame.
+      const anchoredIdx =
+        selectedRowIdRef.current != null
+          ? combinedRows.findIndex(
+              (r) => String(r.id) === selectedRowIdRef.current
+            )
+          : -1;
+
+      const targetRow =
+        anchoredIdx >= 0
+          ? anchoredIdx
+          : Math.min(
+              Math.max(selectedRowRef.current, 0),
+              combinedRows.length - 1
+            );
+
       selectedRowRef.current = targetRow;
       setSelectedRow(targetRow);
+
+      if (selectedRowIdRef.current == null) {
+        anchorSelection(combinedRows[targetRow]);
+      }
     } else if (pendingInitialFocusRef.current) {
       pendingInitialFocusRef.current = false;
       selectedRowRef.current = 0;
       setSelectedRow(0);
+      anchorSelection(combinedRows[0]);
       setTimeout(() => {
         gridRef.current?.scrollToCell?.({
           rowIdx: 0,
@@ -2428,17 +2606,52 @@ const GridShippingInstruction = () => {
   }, [rows]);
 
   useEffect(() => {
+    // Sedang menunggu baris hasil simpan: JANGAN kirim header apa pun dulu.
+    // `rows` di fase ini masih window lama, jadi baris di index yang sama
+    // milik shipping instruction lain.
+    if (pendingFocusIdRef.current != null) return;
+
     if (rows.length > 0 && selectedRow !== null) {
-      const selectedRowData = rows[selectedRow];
-      if (selectedRowData?.id !== lastDispatchedId.current) {
-        dispatch(setHeaderData(selectedRowData)); // Pastikan data sudah benar
-        lastDispatchedId.current = selectedRowData?.id ?? null;
+      headerClearedRef.current = false;
+      // Utamakan baris jangkar: saat window bergeser, rows[selectedRow] bisa
+      // menunjuk baris lain, sementara jangkar tetap baris pilihan user.
+      let selectedRowData = selectedRowDataRef.current;
+      if (!selectedRowData) {
+        // Belum ada jangkar (mis. baru selesai simpan) → ambil dari index.
+        selectedRowData = rows[selectedRow] ?? null;
+        anchorSelection(selectedRowData);
       }
-    } else if (rows.length === 0) {
-      dispatch(setHeaderData({}));
-      lastDispatchedId.current = null;
+      if (!selectedRowData) return;
+
+      if (selectedRowData.id !== lastDispatchedId.current) {
+        dispatch(setHeaderData(selectedRowData)); // Pastikan data sudah benar
+        lastDispatchedId.current = selectedRowData.id;
+      }
+      return;
     }
-  }, [rows, selectedRow, dispatch]);
+
+    // Header hanya dikosongkan kalau datanya memang benar-benar kosong, bukan
+    // saat window sedang dimuat ulang.
+    const sedangMuat =
+      isLoadingShippingInstructionHeader ||
+      isFetching ||
+      isTransitioning ||
+      shouldBulkFetch;
+    if (rows.length === 0 && !sedangMuat && !headerClearedRef.current) {
+      headerClearedRef.current = true;
+      lastDispatchedId.current = null;
+      clearSelectionAnchor();
+      dispatch(setHeaderData({}));
+    }
+  }, [
+    rows,
+    selectedRow,
+    dispatch,
+    isLoadingShippingInstructionHeader,
+    isFetching,
+    isTransitioning,
+    shouldBulkFetch
+  ]);
 
   useEffect(() => {
     const headerCells = document.querySelectorAll('.rdg-header-row .rdg-cell');
@@ -2487,7 +2700,8 @@ const GridShippingInstruction = () => {
 
   useEffect(() => {
     if (selectedRow !== null && rows.length > 0 && mode !== 'add') {
-      const rowData = rows[selectedRow];
+      const rowData = getSelectedRowData();
+      if (!rowData) return;
 
       forms.setValue('id', rowData?.id);
       forms.setValue('nobukti', rowData?.nobukti);

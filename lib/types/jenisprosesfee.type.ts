@@ -4,15 +4,19 @@ export interface JenisProsesFee {
   id: string;
   nama: string;
   keterangan: string;
-  statusaktif: string;
-  statusaktif_nama: string;
-  modifiedby: string;
+  statusaktif: string; // id parameter status aktif (varchar UUID), bukan angka
+  statusaktif_text: string;
+  text?: string; // teks status aktif (par.text)
+  memo?: string; // memo status aktif (JSON) — dipakai render badge di grid
+
+  modifiedby?: string;
   created_at: string;
   updated_at: string;
 }
 
 export interface IAllJenisProsesFee {
   data: JenisProsesFee[];
+  type: string;
   pagination: IMeta;
 }
 
@@ -21,12 +25,3 @@ export interface IErrorResponse {
   errors: Record<string, string[]>;
   statusCode: number;
 }
-
-export const filterJenisProsesFee = {
-  nama: '',
-  keterangan: '',
-  statusaktif_nama: '',
-  modifiedby: '',
-  created_at: '',
-  updated_at: ''
-};

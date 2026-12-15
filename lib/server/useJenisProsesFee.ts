@@ -1,68 +1,76 @@
-import { AxiosError } from 'axios';
-import { useAlert } from '../store/client/useAlert';
-import { useFormError } from '../hooks/formErrorContext';
 import { useMutation, useQuery, useQueryClient } from 'react-query';
 import {
   deleteJenisProsesFeeFn,
-  getAllJenisProsesFeeFn,
+  getJenisProsesFeeFn,
   storeJenisProsesFeeFn,
   updateJenisProsesFeeFn
 } from '../apis/jenisprosesfee.api';
-import { IErrorResponse } from '../types/jenisprosesfee.type';
-import { useDispatch } from 'react-redux';
-import {
-  setProcessed,
-  setProcessing
-} from '../store/loadingSlice/loadingSlice';
+import axios, { AxiosError } from 'axios';
+import { IErrorResponse } from '../types/user.type';
+import { useFormError } from '../hooks/formErrorContext';
+import { useAlert } from '../store/client/useAlert';
 
-export const useGetAllJenisProsesFee = (
+export const useGetJenisProsesFee = (
   filters: {
-    page?: number;
-    limit?: number;
-    search?: string;
-    sortBy?: string;
-    sortDirection?: string;
     filters?: {
       nama?: string;
       keterangan?: string;
-      statusaktif_nama?: string;
+      statusaktif?: string;
       modifiedby?: string;
       created_at?: string;
       updated_at?: string;
     };
-  } = {}
+    page?: number;
+    sortBy?: string;
+    sortDirection?: string;
+    limit?: number;
+    search?: string;
+  } = {},
+  signal?: AbortSignal
 ) => {
   return useQuery(
     ['jenisprosesfee', filters],
-    async () => await getAllJenisProsesFeeFn(filters)
+    async () => await getJenisProsesFeeFn(filters, signal),
+    {
+      // Jangan fetch saat page < 1 (mis. trik setCurrentPage(0) untuk memaksa
+      // refetch). Backend menolak page=0 (min 1) → 400. cacheTime:0 tetap
+      // menjamin refetch saat page kembali ke nilai valid.
+      enabled: !signal?.aborted && (filters.page ?? 1) >= 1,
+      staleTime: 0,
+      cacheTime: 0,
+      // Pembatalan request BUKAN error: cancelPreviousRequest membatalkan
+      // request tiap kali filter/sort/halaman berganti, jadi itu kondisi
+      // normal. Tanpa penjaga ini react-query melaporkannya dan Next.js
+      // memunculkan overlay merah "Request was cancelled". Pola dari
+      // usePenerimaan.ts.
+      onError: (error: unknown) => {
+        const err = error as AxiosError;
+        if (axios.isCancel(err) || err?.code === 'ERR_CANCELED') return;
+      }
+    }
   );
 };
 
 export const useCreateJenisProsesFee = () => {
-  const { setError } = useFormError(); // Mengambil setError dari context
+  const { setError } = useFormError();
   const queryClient = useQueryClient();
-  const dispatch = useDispatch();
   const { alert } = useAlert();
 
   return useMutation(storeJenisProsesFeeFn, {
-    onMutate: () => {
-      dispatch(setProcessing());
-    },
     onSuccess: () => {
       void queryClient.invalidateQueries('jenisprosesfee');
-      dispatch(setProcessed());
     },
     onError: (error: AxiosError) => {
-      const errorResponse = (error.response?.data as IErrorResponse) ?? {};
-      dispatch(setProcessed());
+      const errorResponse = error.response?.data as IErrorResponse;
 
       if (errorResponse !== undefined) {
         // Menangani error berdasarkan path
         const errorFields = errorResponse.message || [];
+
         if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
           // Iterasi error message dan set error di form
           errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
+            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'statusaktif')
 
             setError(path, err.message); // Update error di context
           });
@@ -74,15 +82,12 @@ export const useCreateJenisProsesFee = () => {
           });
         }
       }
-    },
-    onSettled: () => {
-      dispatch(setProcessed());
     }
   });
 };
 
 export const useUpdateJenisProsesFee = () => {
-  const { setError } = useFormError(); // Mengambil setError dari context
+  const { setError } = useFormError();
   const queryClient = useQueryClient();
   const { alert } = useAlert();
 
@@ -100,7 +105,8 @@ export const useUpdateJenisProsesFee = () => {
         if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
           // Iterasi error message dan set error di form
           errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
+            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'statusaktif')
+
             setError(path, err.message); // Update error di context
           });
         } else {
@@ -116,6 +122,7 @@ export const useUpdateJenisProsesFee = () => {
 };
 
 export const useDeleteJenisProsesFee = () => {
+  const { setError } = useFormError();
   const queryClient = useQueryClient();
   const { alert } = useAlert();
 
@@ -125,12 +132,25 @@ export const useDeleteJenisProsesFee = () => {
     },
     onError: (error: AxiosError) => {
       const errorResponse = error.response?.data as IErrorResponse;
+
       if (errorResponse !== undefined) {
-        alert({
-          title: errorResponse.message ?? 'Gagal',
-          variant: 'danger',
-          submitText: 'OK'
-        });
+        // Menangani error berdasarkan path
+        const errorFields = errorResponse.message || [];
+
+        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
+          // Iterasi error message dan set error di form
+          errorFields?.forEach((err: { path: string[]; message: string }) => {
+            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'statusaktif')
+
+            setError(path, err.message); // Update error di context
+          });
+        } else {
+          alert({
+            title: errorResponse.message ?? 'Gagal',
+            variant: 'danger',
+            submitText: 'OK'
+          });
+        }
       }
     }
   });

@@ -11,7 +11,6 @@ import { useQueryClient } from 'react-query';
 import { Input } from '@/components/ui/input';
 import { RootState } from '@/lib/store/store';
 import { Button } from '@/components/ui/button';
-import { api2 } from '@/lib/utils/AxiosInstance';
 import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
 import {
   generateBookingOrderanExportFn,
@@ -230,9 +229,6 @@ const GridBookingMuatan = () => {
   const jumpToFirstRef = useRef(false);
   const pendingSelectIdxRef = useRef<number>(1);
   const selectedRowRef = useRef<number>(0);
-  // Menahan data-effect memproses hasil refetch pasca-mutasi sampai window
-  // settle, supaya fokus by-id tidak tertimpa (pola sama dengan panjar/SI).
-  const suppressRefetchRef = useRef(false);
   const lastDispatchedId = useRef<string | null>(null);
   const pendingInitialFocusRef = useRef(true);
   const headerClearedRef = useRef(false);
@@ -327,19 +323,6 @@ const GridBookingMuatan = () => {
       nobukti: ''
     }
   });
-
-  console.log(
-    'selectedJenisOrderan',
-    selectedJenisOrderan,
-    selectedDate,
-    selectedDate2,
-    'selectedJenisOrderanNama',
-    selectedJenisOrderanNama,
-    'filters',
-    filters,
-    'forms.getValues()',
-    forms.getValues()
-  );
 
   const formsJobParty = useForm<jobPartyHeaderInput>({
     resolver: zodResolver(jobPartyHeaderSchema),
@@ -537,10 +520,18 @@ const GridBookingMuatan = () => {
       setCurrentPage(1);
       setFilters((prev) => ({
         ...prev,
-        filters: filterBookingOrderanMuatan, // Gunakan filter yang relevan
-        tglDari: selectedDate,
-        tglSampai: selectedDate2,
-        jenisOrderan: String(selectedJenisOrderan),
+        // Filter per-kolom direset, TAPI periode & jenis orderan dipertahankan.
+        // Keduanya tinggal DI DALAM `filters` dan hanya di-commit lewat RELOAD;
+        // template polos tidak memuatnya, jadi menimpa langsung membuat server
+        // kehilangan periode — setelah search dikosongkan grid menampilkan
+        // SEMUA baris. Menaruhnya di level atas tidak menolong: yang dikirim
+        // ke backend cuma isi `filters`.
+        filters: {
+          ...filterBookingOrderanMuatan,
+          tglDari: prev.filters.tglDari,
+          tglSampai: prev.filters.tglSampai,
+          jenisOrderan: prev.filters.jenisOrderan
+        },
         search: searchValue,
         page: 1
       }));
@@ -559,6 +550,7 @@ const GridBookingMuatan = () => {
       setSelectedRow(0);
       setCurrentPage(1);
       setRows([]);
+      resetBufferingCache();
     }, 300); // Mengatur debounce hanya untuk update filter
   };
 
@@ -575,6 +567,7 @@ const GridBookingMuatan = () => {
     setIsAllSelected(false);
     setRows([]);
     setCurrentPage(1);
+    resetBufferingCache();
   }, []);
 
   const handleClearInput = () => {
@@ -587,6 +580,12 @@ const GridBookingMuatan = () => {
       page: 1
     }));
     setInputValue('');
+    // Tanpa tiga baris ini halaman 2-5 di cache masih berisi hasil search lama
+    // sementara total baris sudah kembali penuh: scrollbar jadi panjang dan
+    // isinya melompat. Pola dari GridBlHeader.
+    setCurrentPage(1);
+    setRows([]);
+    resetBufferingCache();
   };
 
   const handleSort = (column: string) => {
@@ -741,7 +740,12 @@ const GridBookingMuatan = () => {
       ...prev,
       search: '',
       page: 1,
-      filters: filterBookingOrderanMuatan
+      filters: {
+        ...filterBookingOrderanMuatan,
+        tglDari: prev.filters.tglDari,
+        tglSampai: prev.filters.tglSampai,
+        jenisOrderan: prev.filters.jenisOrderan
+      }
     }));
     setInputValue('');
     setCheckedRows(new Set());
@@ -3917,9 +3921,7 @@ const GridBookingMuatan = () => {
   // };
 
   const onSuccess = async (
-    indexOnPage: number,
-    fetchedPages: number[],
-    pagedData: Record<string, BookingOrderanMuatan[]>,
+    dataIndex: number,
     pageNumber: number,
     keepOpenModal = false,
     focusId: string | null = null
@@ -3927,11 +3929,6 @@ const GridBookingMuatan = () => {
     dispatch(setClearLookup(true));
     clearError();
     closeDialog();
-    setIsFetchingManually(true);
-    // Tandai baris hasil simpan agar Row Combiner memfokuskannya BY-ID setelah
-    // data window settle. Lebih andal daripada selectCell by-index yang meleset
-    // saat window bergeser.
-    pendingFocusIdRef.current = focusId != null ? String(focusId) : null;
 
     try {
       if (keepOpenModal) {
@@ -3945,76 +3942,45 @@ const GridBookingMuatan = () => {
       }
 
       if (mode !== 'delete') {
-        // Blokir data-effect memproses ulang hasil refetch pasca-mutasi selama
-        // window settle, agar fokus by-id tidak tertimpa.
-        suppressRefetchRef.current = true;
+        // `dataIndex` dari backend = index ABSOLUT 0-based di seluruh daftar
+        // terfilter, seperti bl-header. Versi lama menerima `itemIndex` yang
+        // dihitung relatif terhadap window pilihan backend plus `fetchedPages`
+        // dan `pagedData`, jadi window grid ditentukan backend dan index-nya
+        // harus dinaikkan dulu ke absolut di sini — dua hitungan window yang
+        // harus selalu sepakat.
+        const absoluteIndex = Math.max(0, Number(dataIndex) || 0);
+        const pageOfRow = Math.max(1, Number(pageNumber) || 1);
 
-        const response = await api2.get(
-          `/redis/get/bookingorderanmuatan-page-${pageNumber}`
+        // Window dibuat BERAKHIR di halaman baris tersebut: window yang selalu
+        // mulai di kelipatan WINDOW_SIZE membuat baris di halaman terakhir
+        // menghasilkan window satu baris, tanpa scrollbar untuk melihat data
+        // sebelumnya.
+        const logicalStartPage = Math.max(1, pageOfRow - WINDOW_SIZE + 1);
+        const rowIdxInWindow = Math.max(
+          0,
+          absoluteIndex - (logicalStartPage - 1) * filters.limit
         );
-        const loadedRows: BookingOrderanMuatan[] = Array.isArray(response.data)
-          ? response.data
-          : [];
 
-        // Fokus BERDASARKAN ID baris, bukan indexOnPage dari backend. Setelah
-        // edit, posisi baris di window yang dimuat bisa berbeda dari hitungan
-        // index backend sehingga fokus meleset — inilah gejala "selected id
-        // sudah pindah tapi select cell-nya belum". Fallback ke indexOnPage
-        // bila id tak ketemu.
-        const focusIdx =
-          focusId != null
-            ? loadedRows.findIndex((r) => String(r.id) === String(focusId))
-            : -1;
-        const targetIndex = focusIdx >= 0 ? focusIdx : indexOnPage;
+        // Fokus baris hasil simpan dikunci lewat ID, bukan cuma index:
+        // sampai data baru datang `rows` masih berisi window lama, jadi
+        // index saja akan menjangkar ke baris lain di posisi itu.
+        pendingFocusIdRef.current = focusId != null ? String(focusId) : null;
 
-        setIsDataUpdated(true);
-        setShouldBulkFetch(false);
-        setRows([]);
-        setRows(loadedRows);
-        setVisiblePages(fetchedPages);
-        setSelectedRow(targetIndex);
-        selectedRowRef.current = targetIndex;
-        setPageDataCache(
-          new Map(
-            Object.entries(pagedData).map(([key, value]) => [
-              Number(key),
-              value as BookingOrderanMuatan[]
-            ])
-          )
-        );
-        setCurrentPage(pageNumber);
-
-        const updatedBuffer = new Map(streamBufferRef.current);
-        Object.entries(pagedData).forEach(([key, value]) => {
-          updatedBuffer.set(Number(key), value as BookingOrderanMuatan[]);
-        });
-        streamBufferRef.current = updatedBuffer;
+        setCurrentPage(pageOfRow);
+        resetBufferingCache(logicalStartPage);
+        setSelectedRow(rowIdxInWindow);
+        selectedRowRef.current = rowIdxInWindow;
 
         setTimeout(() => {
-          gridRef?.current?.selectCell({ rowIdx: targetIndex, idx: 1 });
+          gridRef?.current?.scrollToCell?.({
+            rowIdx: rowIdxInWindow,
+            idx: 1
+          });
+          gridRef?.current?.selectCell({
+            rowIdx: rowIdxInWindow,
+            idx: 1
+          });
         }, 200);
-
-        // Penahan fokus pasca-mutasi. setCurrentPage(pageNumber) memicu refetch
-        // yang menjalankan Row Combiner lagi; karena pendingFocusIdRef sudah
-        // dikonsumsi pada run pertama, cabang else-nya men-scroll ke baris 0
-        // (gejala "edit selalu balik ke baris 1"). Re-assert id fokus beberapa
-        // kali selama window settle lalu bersihkan.
-        if (focusId != null) {
-          [120, 320, 620].forEach((d) =>
-            setTimeout(() => {
-              pendingFocusIdRef.current = String(focusId);
-            }, d)
-          );
-          setTimeout(() => {
-            if (String(pendingFocusIdRef.current) === String(focusId)) {
-              pendingFocusIdRef.current = null;
-            }
-          }, 950);
-        }
-
-        setTimeout(() => {
-          suppressRefetchRef.current = false;
-        }, 1000);
       }
 
       setIsDataUpdated(false);
@@ -4022,7 +3988,6 @@ const GridBookingMuatan = () => {
       console.error('Error during onSuccess:', error);
       setIsDataUpdated(false);
     } finally {
-      setIsFetchingManually(false);
       setIsDataUpdated(false);
     }
   };
@@ -4128,14 +4093,7 @@ const GridBookingMuatan = () => {
           },
           {
             onSuccess: (data) =>
-              onSuccess(
-                data.itemIndex,
-                data.fetchedPages,
-                data.pagedData,
-                data.pageNumber,
-                keepOpenModal,
-                data.id
-              )
+              onSuccess(data.dataIndex, data.pageNumber, keepOpenModal, data.id)
           }
         );
 
@@ -4152,14 +4110,7 @@ const GridBookingMuatan = () => {
           },
           {
             onSuccess: (data) =>
-              onSuccess(
-                data.itemIndex,
-                data.fetchedPages,
-                data.pagedData,
-                data.pageNumber,
-                false,
-                data.id
-              )
+              onSuccess(data.dataIndex, data.pageNumber, false, data.id)
           }
         );
         queryClient.invalidateQueries('bookingorderan');
@@ -4184,14 +4135,7 @@ const GridBookingMuatan = () => {
         },
         {
           onSuccess: (data) =>
-            onSuccess(
-              data.itemIndex,
-              data.fetchedPages,
-              data.pagedData,
-              data.pageNumber,
-              false,
-              data.id
-            )
+            onSuccess(data.dataIndex, data.pageNumber, false, data.id)
         }
       );
 
@@ -4548,6 +4492,17 @@ const GridBookingMuatan = () => {
       setCurrentPage(1);
       setRows([]);
       resetBufferingCache();
+      // Tanpa ini grid tidak pernah memilih baris pertama sendiri, jadi ia
+      // belum punya fokus DOM dan Ctrl+Home / Ctrl+End baru bereaksi setelah
+      // user mengklik salah satu baris. Pola dari GridBlHeader.
+      // Dataset dibangun ulang, jadi ini BUKAN pergeseran window. Load awal
+      // booking bisa kosong (JENIS ORDERAN belum dipilih) dan effect
+      // pagination sudah menyalakan isPageTransitionRef; kalau dibiarkan,
+      // Row Combiner memilih cabang transisi dan selectCell tidak pernah
+      // dipanggil — grid tanpa fokus DOM, Ctrl+Home / Ctrl+End mati sampai
+      // user mengklik baris.
+      isPageTransitionRef.current = false;
+      pendingInitialFocusRef.current = true;
     }
   }, [selectedJenisOrderan, selectedJenisOrderanNama]);
 
@@ -4595,22 +4550,23 @@ const GridBookingMuatan = () => {
         setCurrentPage(1);
         setRows([]);
         resetBufferingCache();
+        // Dataset dibangun ulang, jadi ini BUKAN pergeseran window. Load awal
+        // booking bisa kosong (JENIS ORDERAN belum dipilih) dan effect
+        // pagination sudah menyalakan isPageTransitionRef; kalau dibiarkan,
+        // Row Combiner memilih cabang transisi dan selectCell tidak pernah
+        // dipanggil — grid tanpa fokus DOM, Ctrl+Home / Ctrl+End mati sampai
+        // user mengklik baris.
+        isPageTransitionRef.current = false;
+        pendingInitialFocusRef.current = true;
       }
     }
   }, [selectedDate, selectedDate2, filters, onReload, isFirstLoad]);
 
   // 1. Bulk Fetch — sekali ambil WINDOW_SIZE halaman, lalu dipecah ke cache.
   useEffect(() => {
-    if (
-      !shouldBulkFetch ||
-      !allDataBookingMuatan ||
-      isDataUpdated ||
-      // Selama settle pasca-mutasi (add/edit), jangan biarkan hasil refetch
-      // membangun ulang cache — kalau tidak, Row Combiner jalan lagi setelah
-      // pendingFocusIdRef dikonsumsi & fokus loncat ke baris 1.
-      suppressRefetchRef.current
-    )
+    if (!shouldBulkFetch || !allDataBookingMuatan || isDataUpdated) {
       return;
+    }
 
     const bulkData = allDataBookingMuatan.data || [];
     if (bulkData.length === 0) {
@@ -4673,13 +4629,7 @@ const GridBookingMuatan = () => {
   // 2. Pagination Fetch — hasil fetch satu halaman (buffer miss) masuk cache
   //    dan window digeser satu langkah.
   useEffect(() => {
-    if (
-      shouldBulkFetch ||
-      isDataUpdated ||
-      isFetchingManually ||
-      suppressRefetchRef.current
-    )
-      return;
+    if (shouldBulkFetch || isDataUpdated || isFetchingManually) return;
     if (!allDataBookingMuatan) return;
 
     const newRows = allDataBookingMuatan.data || [];
