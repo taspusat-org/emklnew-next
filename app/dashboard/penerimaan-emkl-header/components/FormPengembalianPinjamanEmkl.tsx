@@ -60,7 +60,7 @@ const FormPengembalianPinjamanEmkl = ({ forms, mode, popOver }: any) => {
 
   const [tglDari, setTglDari] = useState<string>('');
   const [tglSampai, setTglSampai] = useState<string>('');
-  const [editingRowId, setEditingRowId] = useState<number | null>(null); // Menyimpan ID baris yang sedang diedit
+  const [editingRowId, setEditingRowId] = useState<string | null>(null); // Menyimpan ID baris yang sedang diedit
   const { alert } = useAlert();
 
   const [isReload, setIsReload] = useState<boolean>(false);
@@ -89,7 +89,10 @@ const FormPengembalianPinjamanEmkl = ({ forms, mode, popOver }: any) => {
     refetch: refetchListDetail
   } = useGetPengeluaranEmklHeaderPengembalian(
     {
-      id: headerData.id ?? '',
+      // Mode ADD belum punya header, jadi JANGAN kirim id baris yang kebetulan
+      // sedang tersorot di grid — pembayaran milik baris itu akan ikut tampil
+      // seolah-olah milik data baru.
+      id: mode === 'add' ? '' : headerData.id ?? '',
       dari: tglDari,
       sampai: tglSampai
     },
@@ -135,73 +138,55 @@ const FormPengembalianPinjamanEmkl = ({ forms, mode, popOver }: any) => {
     field: string,
     value: string | number
   ) => {
-    setRows((prevRows) => {
-      const updatedData = [...prevRows];
-      const currentRow = updatedData[index]; // Row saat ini
-      const oldNominal = currentRow.nominal; // Nilai nominal LAMA (sebelum update)
-      const parsedOldNominal = parseCurrency(oldNominal as string) || 0;
+    const barisLama = rows[index];
+    if (!barisLama) return;
 
-      // Update field yang diminta
-      updatedData[index][field] = value;
+    const baris: any = { ...barisLama, [field]: value };
+    let sisaMinus = false;
 
-      // Logic khusus jika field adalah 'nominal'
-      if (field === 'nominal') {
-        const parsedNewNominal = parseCurrency(value as string) || 0;
-        let newSisa: number;
+    if (field === 'nominal') {
+      const nominalBaru = parseCurrency(value as string) || 0;
+      const nominalLama = parseCurrency(barisLama.nominal as string) || 0;
+      let sisaBaru: number;
 
-        if (mode === 'add') {
-          // Mode add: Hitung dari awal, seperti kode asli
-          const jumlahPinjaman = Number(currentRow.jumlahpinjaman || 0);
-          const sudahDibayar = Number(currentRow.sudah_dibayar || 0);
-          newSisa = jumlahPinjaman - (sudahDibayar + parsedNewNominal);
+      if (mode === 'add') {
+        const jumlahPinjaman = Number(barisLama.jumlahpinjaman || 0);
+        const sudahDibayar = Number(barisLama.sudah_dibayar || 0);
+        sisaBaru = jumlahPinjaman - (sudahDibayar + nominalBaru);
 
-          // Validasi minus untuk add
-          if (newSisa < 0) {
-            updatedData[index].nominal = ''; // Reset ke kosong
-            alert({
-              title: 'Sisa tidak boleh minus',
-              variant: 'danger',
-              submitText: 'OK'
-            });
-            // Update sisa ke nilai sebelum nominal (jumlahPinjaman - sudahDibayar)
-            updatedData[index].sisa = (
-              jumlahPinjaman - sudahDibayar
-            ).toString();
-            return updatedData; // Return early
-          }
-        } else if (mode === 'edit') {
-          // Mode edit: Gunakan DELTA untuk adjust sisa dari nilai awal backend
-          const oldSisa = Number(currentRow.sisa || 0); // Sisa awal dari backend (2,000)
-          const delta = parsedNewNominal - parsedOldNominal; // Perubahan: +1,000 jika 6k → 7k
-          newSisa = oldSisa - delta; // Adjust: 2,000 - 1,000 = 1,000
-
-          // Validasi minus untuk edit (warning, jangan reset)
-          if (newSisa < 0) {
-            console.warn('Peringatan: Sisa akan minus! Nominal terlalu besar.');
-            // Opsional: Alert ringan
-            // alert({ title: 'Sisa hampir minus, kurangi nominal!', variant: 'warning' });
-            // Tetap simpan, tapi set sisa ke 0 untuk tampilan
-            newSisa = 0;
-          }
-        } else {
-          // Mode lain (jika ada), fallback ke 0 atau handle custom
-          newSisa = 0;
+        if (sisaBaru < 0) {
+          sisaMinus = true;
+          baris.nominal = '';
+          baris.sisa = (jumlahPinjaman - sudahDibayar).toString();
         }
-
-        // Simpan newSisa ke row
-        updatedData[index].sisa = newSisa.toString();
+      } else if (mode === 'edit') {
+        // Mode edit pakai DELTA terhadap sisa awal dari backend.
+        const sisaAwal = Number(barisLama.sisa || 0);
+        sisaBaru = sisaAwal - (nominalBaru - nominalLama);
+        if (sisaBaru < 0) sisaBaru = 0;
+      } else {
+        sisaBaru = 0;
       }
 
-      // Logic asli untuk isNew (tetap pertahankan)
-      if (
-        updatedData[index].isNew &&
-        Object.values(updatedData[index]).every((val) => val !== '')
-      ) {
-        updatedData[index].isNew = false;
-      }
+      if (!sisaMinus) baris.sisa = sisaBaru.toString();
+    }
 
-      return updatedData;
-    });
+    if (baris.isNew && Object.values(baris).every((val) => val !== '')) {
+      baris.isNew = false;
+    }
+
+    setRows((prevRows) => prevRows.map((r, i) => (i === index ? baris : r)));
+
+    // Alert WAJIB di luar updater setRows: React memanggil updater saat
+    // render, dan set() zustand dari sana memicu "Cannot update a component
+    // while rendering a different component".
+    if (sisaMinus) {
+      alert({
+        title: 'SISA TIDAK BOLEH MINUS',
+        variant: 'danger',
+        submitText: 'OK'
+      });
+    }
   };
   const inputStopPropagation = (e: React.KeyboardEvent) => {
     e.stopPropagation();
@@ -214,7 +199,7 @@ const FormPengembalianPinjamanEmkl = ({ forms, mode, popOver }: any) => {
     (acc, row) => acc + (row.nominal ? parseCurrency(row.nominal) : 0),
     0
   );
-  const handleRowSelect = (rowId: number) => {
+  const handleRowSelect = (rowId: string) => {
     setCheckedRows((prev) => {
       const updated = new Set(prev);
       if (updated.has(rowId)) {
@@ -231,12 +216,12 @@ const FormPengembalianPinjamanEmkl = ({ forms, mode, popOver }: any) => {
     if (isAllSelected) {
       setCheckedRows(new Set());
     } else {
-      const allIds = rows.map((row) => Number(row.id));
+      const allIds = rows.map((row) => String(row.id));
       setCheckedRows(new Set(allIds));
     }
     setIsAllSelected(!isAllSelected);
   };
-  const handleDoubleClick = (rowId: number, initialValue: string | number) => {
+  const handleDoubleClick = (rowId: string, initialValue: string | number) => {
     if (!checkedRows.has(rowId)) {
       return; // Don't proceed if the row is not selected
     }
@@ -362,8 +347,8 @@ const FormPengembalianPinjamanEmkl = ({ forms, mode, popOver }: any) => {
         renderCell: ({ row }: { row: PengeluaranEmklDetail }) => (
           <div className="flex h-full items-center justify-center">
             <Checkbox
-              checked={checkedRows.has(Number(row.id))}
-              onCheckedChange={() => handleRowSelect(Number(row.id))}
+              checked={checkedRows.has(String(row.id))}
+              onCheckedChange={() => handleRowSelect(String(row.id))}
               id={`row-checkbox-${row.id}`}
             />
           </div>
@@ -681,7 +666,10 @@ const FormPengembalianPinjamanEmkl = ({ forms, mode, popOver }: any) => {
         const newRows =
           dataDetail?.map((row: PengeluaranEmklDetail) => ({
             ...row,
-            id: Number(row.id),
+            // id baris tetap STRING. Skema detail memakai z.string() (id di DB
+            // bertipe text), jadi Number() di sini membuat SIMPAN ditolak zod
+            // tanpa pesan yang terlihat di layar.
+            id: String(row.id),
             nominal: row.nominal ?? '' // Jika nominal tidak ada, set default ke ""
           })) || [];
         setRows(newRows);
@@ -690,7 +678,7 @@ const FormPengembalianPinjamanEmkl = ({ forms, mode, popOver }: any) => {
         const newRows =
           allDataList?.map((row: PengeluaranEmklDetail) => ({
             ...row,
-            id: Number(row.id),
+            id: String(row.id),
             nominal: row.nominal ?? '' // Jika nominal tidak ada, set default ke ""
           })) || [];
         setRows(newRows);
@@ -729,13 +717,13 @@ const FormPengembalianPinjamanEmkl = ({ forms, mode, popOver }: any) => {
         );
         const matchedRowIds = matchedRows.map((row) => row.id);
 
-        setCheckedRows(new Set(matchedRowIds as number[]));
+        setCheckedRows(new Set(matchedRowIds as string[]));
         forms.setValue('details', matchedRows, { shouldDirty: true });
       }
     }
   }, [popOver, detail, mode, rows]);
   useEffect(() => {
-    const updatedDetail = rows.filter((row) => checkedRows.has(Number(row.id)));
+    const updatedDetail = rows.filter((row) => checkedRows.has(String(row.id)));
     forms.setValue('details', updatedDetail, { shouldDirty: true });
   }, [checkedRows, rows, forms]);
   return (

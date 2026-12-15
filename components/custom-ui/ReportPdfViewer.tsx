@@ -1,22 +1,20 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Worker, Viewer } from '@react-pdf-viewer/core';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/core/lib/styles/index.css';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/default-layout/lib/styles/index.css';
 import { printPlugin } from '@react-pdf-viewer/print';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/print/lib/styles/index.css';
 import { zoomPlugin } from '@react-pdf-viewer/zoom';
-// @ts-expect-error CSS side-effect import
 import '@react-pdf-viewer/zoom/lib/styles/index.css';
 
 import { IoMdClose } from 'react-icons/io';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import CustomPrintModal from '@/components/custom-ui/CustomPrint';
 import { HeaderPdfViewer } from '@/components/custom-ui/HeaderPdfViewer';
+import ReportTextViewer from '@/components/custom-ui/ReportTextViewer';
+import { useReportTextMode } from '@/hooks/useReportTextMode';
 import * as pdfjs from 'pdfjs-dist/package.json';
 
 interface ReportPdfViewerProps {
@@ -25,6 +23,24 @@ interface ReportPdfViewerProps {
   url: string;
   title?: string;
   onExport?: () => void | Promise<void>;
+  /**
+   * Berkas text mode dari job yang sama. Hanya terisi kalau modulnya punya
+   * template `<nama>TEXT.mrt` di backend; kalau kosong, tab Grafis/Text tidak
+   * muncul dan viewer ini sama persis seperti sebelumnya.
+   */
+  textUrl?: string;
+  filename?: string;
+  paper?: { widthMm: number; heightMm: number };
+  /** Tinggi form & pitch yang dipakai backend saat merakit .txt-nya. */
+  linesPerPage?: number;
+  cpi?: number;
+  /** Job yang menghasilkan laporan ini, untuk tombol Designer (dev). */
+  jobId?: string;
+  /**
+   * Pilihan halaman di dialog cetak. Default true; modul master-detail
+   * mengirim false lewat generateReport({ showPages: false }).
+   */
+  showPages?: boolean;
 }
 
 /**
@@ -37,17 +53,48 @@ function ReportPdfViewerContent({
   url,
   onExport,
   onClose,
-  title
+  title,
+  textUrl,
+  filename,
+  paper,
+  linesPerPage,
+  cpi,
+  jobId,
+  showPages = true
 }: {
   url: string;
   onExport?: () => void | Promise<void>;
   onClose: () => void;
   title: string;
+  textUrl?: string;
+  filename?: string;
+  paper?: { widthMm: number; heightMm: number };
+  linesPerPage?: number;
+  cpi?: number;
+  jobId?: string;
+  showPages?: boolean;
 }) {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
   const printPluginInstance = printPlugin();
   const zoomPluginInstance = zoomPlugin();
+
+  const textMode = useReportTextMode({
+    pdfUrl: url,
+    textUrl,
+    filename,
+    paper,
+    linesPerPage,
+    cpi
+  });
+  // Text mode tidak punya PDF: yang tampil kertas berisi grid karakter.
+  const isTextMode = textMode.mode === 'text';
+  const activePdfUrl = textMode.pdfUrl ?? url;
+
+  // Cetak text mode milik ReportTextViewer (dialog pilih printernya ada di
+  // sana). Ctrl+P dibajak listener global HeaderPdfViewer yang tetap hidup di
+  // kedua mode, jadi di sinilah pintasan itu diarahkan sesuai mode aktif.
+  const printTextRef = useRef<(() => void) | null>(null);
 
   // Toolbar yang sama persis dengan halaman /reports/* — navigasi halaman,
   // zoom popover, Download / Print / Export / Share, fullscreen, dan burger
@@ -56,10 +103,18 @@ function ReportPdfViewerContent({
     () => {
       void onExport?.();
     },
-    () => setIsPrintModalOpen(true),
+    () => {
+      if (isTextMode) {
+        printTextRef.current?.();
+        return;
+      }
+      setIsPrintModalOpen(true);
+    },
     printPluginInstance,
     zoomPluginInstance,
-    url
+    activePdfUrl,
+    textMode,
+    jobId
   );
 
   return (
@@ -182,32 +237,50 @@ function ReportPdfViewerContent({
         </div>
 
         <main className="min-h-0 flex-1 overflow-hidden">
-          <CustomPrintModal
-            isOpen={isPrintModalOpen}
-            onClose={() => setIsPrintModalOpen(false)}
-            docUrl={url}
-            showPages={true}
-          />
-
-          {url ? (
-            <Worker
-              workerUrl={`https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.js`}
-            >
-              <Viewer
-                fileUrl={url}
-                defaultScale={1}
-                plugins={[
-                  printPluginInstance,
-                  layoutPluginInstance,
-                  zoomPluginInstance
-                ]}
-                theme="light"
-              />
-            </Worker>
+          {isTextMode ? (
+            <ReportTextViewer
+              textMode={textMode}
+              jobId={jobId}
+              printRef={printTextRef}
+              onExport={
+                onExport
+                  ? () => {
+                      void onExport();
+                    }
+                  : undefined
+              }
+            />
           ) : (
-            <div className="flex h-full items-center justify-center text-gray-500">
-              Loading PDF…
-            </div>
+            <>
+              <CustomPrintModal
+                isOpen={isPrintModalOpen}
+                onClose={() => setIsPrintModalOpen(false)}
+                docUrl={activePdfUrl}
+                showPages={showPages}
+              />
+
+              {activePdfUrl ? (
+                <Worker
+                  workerUrl={`https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.js`}
+                >
+                  <Viewer
+                    key={activePdfUrl}
+                    fileUrl={activePdfUrl}
+                    defaultScale={1}
+                    plugins={[
+                      printPluginInstance,
+                      layoutPluginInstance,
+                      zoomPluginInstance
+                    ]}
+                    theme="light"
+                  />
+                </Worker>
+              ) : (
+                <div className="flex h-full items-center justify-center text-gray-500">
+                  Loading PDF…
+                </div>
+              )}
+            </>
           )}
         </main>
       </div>
@@ -220,7 +293,14 @@ const ReportPdfViewer: React.FC<ReportPdfViewerProps> = ({
   onClose,
   url,
   title = 'Laporan PDF',
-  onExport
+  onExport,
+  textUrl,
+  filename,
+  paper,
+  linesPerPage,
+  cpi,
+  jobId,
+  showPages
 }) => {
   if (!isOpen) return null;
 
@@ -251,6 +331,13 @@ const ReportPdfViewer: React.FC<ReportPdfViewerProps> = ({
       >
         <ReportPdfViewerContent
           url={url}
+          textUrl={textUrl}
+          filename={filename}
+          paper={paper}
+          linesPerPage={linesPerPage}
+          cpi={cpi}
+          jobId={jobId}
+          showPages={showPages}
           title={title}
           onExport={onExport}
           onClose={onClose}

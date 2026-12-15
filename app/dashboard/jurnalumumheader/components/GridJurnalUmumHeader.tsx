@@ -2125,6 +2125,9 @@ const GridJurnalUmumHeader = () => {
         judullaporan: 'Laporan Jurnal Umum'
       },
       apiFn: generateJurnalUmumHeaderReportFn,
+      // Master-detail: satu bukti dicetak utuh, tidak boleh dipilih
+      // halamannya.
+      showPages: false,
       // Tombol Export di toolbar viewer — bukti yang SAMA dengan yang sedang
       // ditampilkan, bukan seluruh baris grid.
       onExport: () => handleExportExcel(String(rowId))

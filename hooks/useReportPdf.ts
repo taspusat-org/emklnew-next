@@ -45,12 +45,37 @@ export interface ReportToast {
   filename?: string;
   onExport?: ReportExportHandler;
   error?: string;
+  /** Berkas text mode, hanya terisi kalau modulnya punya template TEXT. */
+  textUrl?: string;
+  paper?: { widthMm: number; heightMm: number };
+  linesPerPage?: number;
+  cpi?: number;
+  /** Boleh memilih halaman di dialog cetak. Lihat GenerateReportOptions. */
+  showPages?: boolean;
 }
 
 export interface ReportViewer {
   url: string;
   title: string;
   onExport?: ReportExportHandler;
+  /**
+   * .txt ESC/P: digambar di tab Text Mode DAN dikirim ke Print Agent saat
+   * dicetak — satu berkas untuk dua-duanya, jadi yang dilihat = yang dicetak.
+   */
+  textUrl?: string;
+  filename?: string;
+  /** Ukuran halaman template .mrt, diteruskan ke Print Agent. */
+  paper?: { widthMm: number; heightMm: number };
+  /** Tinggi form & pitch yang dipakai backend saat merakit .txt-nya. */
+  linesPerPage?: number;
+  cpi?: number;
+  /**
+   * Job yang menghasilkan laporan ini. Dipakai tombol Designer di toolbar
+   * viewer untuk mengambil template + data yang PERSIS dirender job itu.
+   */
+  jobId?: string;
+  /** Boleh memilih halaman di dialog cetak. Lihat GenerateReportOptions. */
+  showPages?: boolean;
 }
 
 export interface GenerateReportOptions {
@@ -58,6 +83,14 @@ export interface GenerateReportOptions {
   payload: any | (() => Promise<any>);
   apiFn: (payload: any) => Promise<{ jobId: string }>;
   onExport?: ReportExportHandler;
+  /**
+   * Pilihan halaman (All / ganjil / genap / sebagian) di dialog cetak.
+   * Default true — laporan daftar master memang wajar dicetak sebagian.
+   *
+   * Kirim `false` di modul master-detail: satu bukti itu satu dokumen utuh,
+   * mencetak sebagian halamannya menghasilkan bukti yang tidak sah.
+   */
+  showPages?: boolean;
 }
 
 export type GenerateExportOptions = Omit<GenerateReportOptions, 'onExport'>;
@@ -105,7 +138,17 @@ export function useReportPdf() {
   }, []);
 
   const fetchAndStoreFile = useCallback(
-    async (jobId: string, downloadPath: string, kind: ReportToastKind) => {
+    async (
+      jobId: string,
+      downloadPath: string,
+      kind: ReportToastKind,
+      textPaths?: {
+        textUrl?: string;
+        paper?: { widthMm: number; heightMm: number };
+        linesPerPage?: number;
+        cpi?: number;
+      }
+    ) => {
       const berkas = KIND_LABEL[kind];
       updateToast(jobId, {
         status: 'fetching',
@@ -117,12 +160,33 @@ export function useReportPdf() {
           KIND_MIME[kind]
         );
         const blobUrl = URL.createObjectURL(blob);
+
+        // Berkas text mode diambil dari job yang SAMA. Kegagalannya tidak
+        // membatalkan laporan: PDF grafisnya tetap tampil, cuma tab Text Mode
+        // yang tidak muncul.
+        let textUrl: string | undefined;
+        if (textPaths?.textUrl) {
+          try {
+            const text = await downloadReportFileFn(
+              textPaths.textUrl,
+              'text/plain'
+            );
+            textUrl = URL.createObjectURL(text.blob);
+          } catch (err) {
+            console.error('[report] gagal mengunduh berkas text mode:', err);
+          }
+        }
+
         updateToast(jobId, {
           status: 'done',
           step: `${berkas} siap!`,
           percent: 100,
           blobUrl,
-          filename
+          filename,
+          textUrl,
+          paper: textUrl ? textPaths?.paper : undefined,
+          linesPerPage: textPaths?.linesPerPage,
+          cpi: textPaths?.cpi
         });
       } catch (err: any) {
         updateToast(jobId, {
@@ -149,16 +213,16 @@ export function useReportPdf() {
     [disconnectJob]
   );
 
-  const openViewer = useCallback(
-    (url: string, title: string, onExport?: ReportExportHandler) => {
-      setViewer({ url, title, onExport });
-    },
-    []
-  );
+  const openViewer = useCallback((next: ReportViewer) => {
+    setViewer(next);
+  }, []);
 
   const closeViewer = useCallback(() => {
     setViewer((current) => {
+      // Kedua blob milik satu laporan dilepas bersama: sesudah viewer
+      // ditutup tidak ada lagi yang memakainya.
       if (current?.url) URL.revokeObjectURL(current.url);
+      if (current?.textUrl) URL.revokeObjectURL(current.textUrl);
       return null;
     });
   }, []);
@@ -178,7 +242,8 @@ export function useReportPdf() {
           step: 'Mempersiapkan…',
           percent: 0,
           status: 'connecting',
-          onExport: opts.onExport
+          onExport: opts.onExport,
+          showPages: opts.showPages
         }
       ]);
 
@@ -228,12 +293,28 @@ export function useReportPdf() {
             percent: number;
             status: 'processing' | 'done' | 'error';
             downloadUrl?: string;
+            textUrl?: string;
+            paperWidthMm?: number;
+            paperHeightMm?: number;
+            linesPerPage?: number;
+            cpi?: number;
             error?: string;
           }) => {
             if (data.status === 'done') {
               updateToast(jobId, { percent: 100, step: data.step });
               disconnectJob(jobId);
-              void fetchAndStoreFile(jobId, data.downloadUrl!, kind);
+              void fetchAndStoreFile(jobId, data.downloadUrl!, kind, {
+                textUrl: data.textUrl,
+                paper:
+                  data.paperWidthMm && data.paperHeightMm
+                    ? {
+                        widthMm: data.paperWidthMm,
+                        heightMm: data.paperHeightMm
+                      }
+                    : undefined,
+                linesPerPage: data.linesPerPage,
+                cpi: data.cpi
+              });
               return;
             }
 

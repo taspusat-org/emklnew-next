@@ -32,23 +32,79 @@ import {
   FaPrint,
   FaBars,
   FaTimes,
-  FaShare
+  FaShare,
+  FaFileAlt
 } from 'react-icons/fa';
 
 import { MdFullscreen } from 'react-icons/md';
 
+import ReportModeTabs from '@/components/custom-ui/ReportModeTabs';
+import { useAlert } from '@/lib/store/client/useAlert';
+import type { ReportTextModeViewer } from '@/hooks/useReportTextMode';
+
 // Fungsi untuk membuat instance custom layout plugin
 // Parameter: onExport - callback dinamis untuk handle export (bisa disesuaikan per konteks/halaman)
+//
+// textMode = hasil useReportTextMode(), dioper apa adanya. Kalau tidak diisi —
+// atau template text mode modulnya tidak ada — tab Grafis/Text Mode tidak
+// muncul dan toolbar ini berperilaku persis seperti sebelumnya. Parameter
+// baru selalu ditambah DI AKHIR dan opsional, supaya ~50 halaman report yang
+// memanggil fungsi ini secara posisional tidak perlu diubah satu baris pun.
 export const HeaderPdfViewer = (
   onExport: () => void,
   onPrint: () => void,
   printInstance: PrintPlugin,
   zoomInstance: ZoomPlugin,
-  pdfUrl?: string | null
+  pdfUrl?: string | null,
+  textMode?: ReportTextModeViewer | null,
+  jobId?: string | null
 ) => {
+  // Tombol Designer template text-mode. HANYA mode dev: mendesain template itu
+  // pekerjaan developer. `process.env.NODE_ENV` di-inline saat build, jadi di
+  // production cabang ini hilang dari bundle — bukan disembunyikan CSS.
+  // Berlaku untuk SEMUA modul tanpa kode tambahan: yang dibutuhkan cuma jobId
+  // laporan yang sedang tampil, dan backend yang memegang template + datanya.
+  const { alert } = useAlert();
+
+  const bisaDesigner = process.env.NODE_ENV === 'development' && Boolean(jobId);
+
+  // Tombol pindah mode cuma relevan kalau modulnya memang punya laporan
+  // text-mode (template *TEXT.mrt-nya ada).
+  //
+  // Toolbar ini HANYA dipakai di mode grafis. Begitu user pindah ke Text,
+  // viewer menggantinya dengan ReportTextViewer yang punya toolbar sendiri —
+  // di mode itu tidak ada PDF sama sekali, jadi slot nomor halaman, zoom, dan
+  // download milik @react-pdf-viewer tidak punya dokumen untuk dipegang.
+  const hasTextMode = Boolean(textMode?.available);
+
+  /**
+   * Buka designer template text-mode untuk laporan yang sedang tampil.
+   *
+   * Tidak ada konfirmasi: membuka designer tidak mengubah apa pun. Template di
+   * folder `reports` baru tersentuh kalau user menyimpan sendiri (Ctrl+S /
+   * tombol Save); autosave Stimulsoft mendarat di draft sementara.
+   */
+  const bukaDesigner = () => {
+    window.open(
+      `/reports/designer?job=${encodeURIComponent(jobId!)}`,
+      '_blank'
+    );
+  };
+
+  const handlePrint = () => onPrint();
+
+  // Listener Ctrl+P dipasang sekali (deps []), jadi closure-nya cepat basi.
+  // Ref ini selalu menunjuk handlePrint versi render terakhir supaya pintasan
+  // keyboard ikut mode yang sedang aktif, sama seperti tombol Print.
+  const handlePrintRef = useRef(handlePrint);
+  handlePrintRef.current = handlePrint;
   const handleSharePdf = async () => {
     if (!pdfUrl) {
-      alert('PDF belum tersedia');
+      void alert({
+        title: 'PDF belum tersedia',
+        variant: 'danger',
+        submitText: 'OK'
+      });
       return;
     }
 
@@ -76,11 +132,19 @@ export const HeaderPdfViewer = (
       // Fallback: copy URL ke clipboard
       else {
         await navigator.clipboard.writeText(pdfUrl);
-        alert('Link PDF berhasil disalin ke clipboard:\n' + pdfUrl);
+        void alert({
+          title: 'Link PDF berhasil disalin ke clipboard',
+          variant: 'success',
+          submitText: 'OK'
+        });
       }
     } catch (error) {
       console.error('Error sharing PDF:', error);
-      alert('Gagal membagikan PDF');
+      void alert({
+        title: 'Gagal membagikan PDF',
+        variant: 'danger',
+        submitText: 'OK'
+      });
     }
   };
   useEffect(() => {
@@ -112,7 +176,7 @@ export const HeaderPdfViewer = (
       if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
         e.preventDefault();
         e.stopImmediatePropagation();
-        onPrint();
+        handlePrintRef.current();
         return false;
       }
     };
@@ -436,11 +500,27 @@ export const HeaderPdfViewer = (
                 <FaDownload className="text-green-600" />
                 <span>Download</span>
               </button>
+
+              {/* Pindah mode. Yang tampil di viewer ikut berubah, dan tombol
+                  Print di bawah otomatis mengikuti mode yang aktif. */}
+              {hasTextMode ? (
+                <button
+                  onClick={() => {
+                    textMode?.setMode('text');
+                    setIsMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-xs text-gray-700 transition-colors hover:bg-gray-100"
+                >
+                  <FaFileAlt className="text-slate-600" />
+                  <span>Text Mode</span>
+                </button>
+              ) : null}
+
               <printInstance.Print>
                 {(props: RenderPrintProps) => (
                   <button
                     onClick={() => {
-                      onPrint();
+                      handlePrint();
                       setIsMenuOpen(false);
                     }}
                     className="flex w-full items-center gap-2 px-3 py-2 text-xs text-gray-700 transition-colors hover:bg-gray-100"
@@ -587,13 +667,13 @@ export const HeaderPdfViewer = (
               {/* Right section: Additional controls */}
               <div className="flex flex-1 items-center justify-end gap-0.5 sm:gap-1 md:gap-2">
                 {/* Normal buttons for Tablet and Desktop - Hidden on mobile */}
-                <div className="hidden items-center gap-1 sm:flex lg:gap-2">
+                <div className="hidden shrink-0 items-center gap-1 sm:flex lg:gap-2">
                   <Download>
                     {(props) => (
                       <button
                         onClick={props.onClick}
                         aria-label="Download"
-                        className="flex flex-row items-center gap-1 rounded bg-green-600 px-2 py-0.5 text-white transition-colors hover:bg-green-800 lg:gap-2 lg:px-3 lg:py-1"
+                        className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-green-600 px-2 py-0.5 text-white transition-colors hover:bg-green-800 lg:gap-2 lg:px-3 lg:py-1"
                       >
                         <FaDownload className="text-xs lg:text-sm" />
                         <span className="hidden text-sm lg:inline">
@@ -603,11 +683,33 @@ export const HeaderPdfViewer = (
                     )}
                   </Download>
 
+                  {bisaDesigner ? (
+                    <button
+                      onClick={bukaDesigner}
+                      title="Desain template text mode dari laporan ini"
+                      className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-slate-600 px-2 py-0.5 text-white transition-colors hover:bg-slate-700 lg:gap-2 lg:px-3 lg:py-1"
+                    >
+                      <FaFileAlt className="text-xs lg:text-sm" />
+                      <span className="hidden text-sm lg:inline">Designer</span>
+                    </button>
+                  ) : null}
+
+                  {/* Tab mode tampilan. Hanya muncul di modul yang memang
+                      punya laporan text-mode (template *TEXT.mrt-nya ada); di
+                      modul lain toolbar ini sama persis seperti sebelumnya. */}
+                  {hasTextMode && textMode ? (
+                    <ReportModeTabs
+                      mode={textMode.mode}
+                      onChange={textMode.setMode}
+                    />
+                  ) : null}
+
                   <printInstance.Print>
                     {(props: RenderPrintProps) => (
                       <button
-                        onClick={onPrint}
-                        className="flex flex-row items-center gap-1 rounded bg-cyan-500 px-2 py-0.5 text-white transition-colors hover:bg-cyan-700 lg:gap-2 lg:px-3 lg:py-1"
+                        onClick={handlePrint}
+                        title="Cetak laporan grafis"
+                        className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-cyan-500 px-2 py-0.5 text-white transition-colors hover:bg-cyan-700 lg:gap-2 lg:px-3 lg:py-1"
                       >
                         <FaPrint className="text-xs lg:text-sm" />
                         <span className="hidden text-sm lg:inline">Print</span>
@@ -617,7 +719,7 @@ export const HeaderPdfViewer = (
 
                   <button
                     onClick={onExport}
-                    className="flex flex-row items-center gap-1 rounded bg-orange-500 px-2 py-0.5 text-white transition-colors hover:bg-orange-700 lg:gap-2 lg:px-3 lg:py-1"
+                    className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-orange-500 px-2 py-0.5 text-white transition-colors hover:bg-orange-700 lg:gap-2 lg:px-3 lg:py-1"
                   >
                     <FaFileExport className="text-xs lg:text-sm" />
                     <span className="hidden text-sm lg:inline">Export</span>
@@ -625,7 +727,7 @@ export const HeaderPdfViewer = (
                   {pdfUrl ? (
                     <button
                       onClick={handleSharePdf}
-                      className="flex flex-row items-center gap-1 rounded bg-purple-500 px-2 py-0.5 text-white transition-colors hover:bg-purple-700 lg:gap-2 lg:px-3 lg:py-1"
+                      className="flex flex-row items-center gap-1 whitespace-nowrap rounded bg-purple-500 px-2 py-0.5 text-white transition-colors hover:bg-purple-700 lg:gap-2 lg:px-3 lg:py-1"
                     >
                       <FaShare className="text-xs lg:text-sm" />
                       <span className="hidden text-sm lg:inline">Share</span>

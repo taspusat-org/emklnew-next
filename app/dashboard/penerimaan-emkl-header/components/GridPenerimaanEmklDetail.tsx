@@ -37,7 +37,6 @@ import {
   PenerimaanEmklDetail
 } from '@/lib/types/penerimaanemklheader.type';
 import { useGetPenerimaanEmklDetail } from '@/lib/server/usePenerimaanEmklHeader';
-import { filterPengeluaranEmklDetail } from '@/lib/types/pengeluaranemklheader.type';
 import {
   Tooltip,
   TooltipContent,
@@ -76,7 +75,7 @@ const GridPenerimaanEmklDetail = ({
 
   const [filters, setFilters] = useState<Filter>({
     filters: {
-      ...filterPengeluaranEmklDetail,
+      ...filterPenerimaanEmklDetail,
       nobukti: nobukti ?? headerData?.nobukti ?? ''
     },
     search: '',
@@ -910,20 +909,10 @@ const GridPenerimaanEmklDetail = ({
   }, []);
   useEffect(() => {
     if (detail) {
-      const formattedRows = detail?.data?.map((item: any) => ({
-        id: item.id,
-        nobukti: item.nobukti, // Updated to match the field name
-        pengeluaranemkl_id: item.pengeluaranemkl_id, // Updated to match the field name
-        keterangan: item.keterangan, // Updated to match the field name
-        nominal: item.nominal, // Updated to match the field name
-        pengeluaranemkl_nobukti: item.pengeluaranemkl_nobukti, // Updated to match the field name
-        penerimaanemkl_nobukti: item.penerimaanemkl_nobukti, // Updated to match the field name
-        info: item.info, // Updated to match the field name
-        modifiedby: item.modifiedby, // Updated to match the field name
-        created_at: item.created_at, // Updated to match the field name
-        updated_at: item.updated_at // Updated to match the field name
-      }));
-      setRows(formattedRows);
+      // Dipakai apa adanya dari backend. Versi lama merakit ulang objeknya
+      // satu per satu dan ikut membuang penerimaanemklheader_id sambil
+      // menambahkan pengeluaranemkl_id yang tidak pernah dikirim endpoint.
+      setRows(detail?.data ?? []);
     } else if (!headerData?.nobukti || !nobukti) {
       setRows([]);
     }

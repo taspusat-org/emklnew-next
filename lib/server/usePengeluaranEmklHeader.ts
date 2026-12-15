@@ -41,6 +41,7 @@ export const useGetPengeluaranEmklHeader = (
   } = {}
 ) => {
   const dispatch = useDispatch();
+  const { alert } = useAlert();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -160,6 +161,7 @@ export const useGetPengeluaranEmklDetail = (
 };
 
 export const useUpdatePengeluaranEmklHeader = () => {
+  const { alert } = useAlert();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -184,6 +186,7 @@ export const useUpdatePengeluaranEmklHeader = () => {
   });
 };
 export const useDeletePenerimaan = () => {
+  const { alert } = useAlert();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -211,6 +214,7 @@ export const useGetPengeluaranEmklHeaderList = (
   params: { dari: string; sampai: string } = { dari: '', sampai: '' },
   popOver: boolean
 ) => {
+  const { alert } = useAlert();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -243,6 +247,7 @@ export const useGetPengeluaranEmklHeaderPengembalian = (
   },
   popOver: boolean // Menambahkan argumen popOver untuk kontrol kondisi fetch
 ) => {
+  const { alert } = useAlert();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -267,7 +272,10 @@ export const useGetPengeluaranEmklHeaderPengembalian = (
       }
     },
     {
-      enabled: popOver && params.id !== '' // Fetch hanya jika popOver true dan id tidak kosong
+      // id kosong = mode ADD: daftar pinjaman yang BELUM dibayar tetap harus
+      // tampil supaya ada yang bisa dipilih. Menyaring id di sini membuat
+      // gridnya selalu kosong saat tambah data.
+      enabled: popOver
     }
   );
 };

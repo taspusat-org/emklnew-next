@@ -1,4 +1,4 @@
-import { AxiosError } from 'axios';
+import axios, { AxiosError } from 'axios';
 import { useDispatch } from 'react-redux';
 import { useAlert } from '../store/client/useAlert';
 import { useFormError } from '../hooks/formErrorContext';
@@ -32,6 +32,7 @@ export const useGetAllShippingInstructionHeader = (
   filters: {
     page?: number;
     limit?: number;
+    customOffset?: number;
     search?: string;
     sortBy?: string;
     sortDirection?: string;
@@ -50,34 +51,30 @@ export const useGetAllShippingInstructionHeader = (
   } = {},
   signal?: AbortSignal
 ) => {
-  const dispatch = useDispatch();
-  const { alert } = useAlert();
-  const queryClient = useQueryClient();
-
+  // TANPA dispatch(setProcessing()). Overlay loading global itu dipakai untuk
+  // MUTASI (simpan/edit/hapus), bukan untuk memuat grid — sama seperti
+  // useGetAllBlHeader. Grid ini berjendela: satu kali buka saja sudah
+  // menembak bulk fetch + beberapa prefetch, dan tiap pergeseran window
+  // menembak lagi. Menyalakan overlay global di query-nya membuat layar
+  // berkedip "loading" terus-menerus padahal grid sudah menampilkan data.
+  // Indikator yang relevan tetap ada di footer grid ({isLoading ?
+  // <LoadRowsRenderer /> : null}).
   return useQuery(
     ['shippinginstruction', filters],
-    async () => {
-      // Only trigger processing if the page is 1
-      if (filters.page === 1) {
-        dispatch(setProcessing());
-      }
-
-      try {
-        const data = await getAllShippingInstructionHeaderFn(filters, signal);
-        return data;
-      } catch (error) {
-        // Show error toast and dispatch processed
-        dispatch(setProcessed());
-        throw error;
-      } finally {
-        // Regardless of success or failure, we dispatch setProcessed after the query finishes
-        dispatch(setProcessed());
-      }
-    },
+    async () => await getAllShippingInstructionHeaderFn(filters, signal),
     {
       enabled: !signal?.aborted && (filters.page ?? 1) >= 1,
       staleTime: 0,
-      cacheTime: 0
+      cacheTime: 0,
+      // Pembatalan request BUKAN error: cancelPreviousRequest membatalkan
+      // request tiap kali filter/sort/search/halaman berganti, jadi itu
+      // kondisi normal. Tanpa penjaga ini react-query melaporkannya dan
+      // Next.js memunculkan overlay merah "Request was cancelled". Pola dari
+      // usePenerimaan.ts.
+      onError: (error: unknown) => {
+        const err = error as AxiosError;
+        if (axios.isCancel(err) || err?.code === 'ERR_CANCELED') return;
+      }
     }
   );
 };

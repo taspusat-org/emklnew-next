@@ -35,7 +35,11 @@ export const userSchema = z.object({
 export type UserInput = z.infer<typeof userSchema>;
 
 export const userRoleSchema = z.object({
-  userId: z.number().min(1, 'User ID must be a positive number'),
+  // id user adalah UUID teks (mis. 02-E0CF9E01-...), bukan angka.
+  // z.number() membuat Number(id) = NaN lolos ke .min(1) lalu gagal diam —
+  // tombol simpan seolah tidak melakukan apa-apa. Samakan dengan
+  // userAclSchema yang sudah memakai z.string().
+  userId: z.string().nonempty('User ID wajib diisi'),
   roleIds: z.array(z.string()).optional(),
 
   username: z.string().nonempty('Username wajib diisi')

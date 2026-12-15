@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ReportExportHandler, ReportToast } from '@/hooks/useReportPdf';
+import { ReportToast, ReportViewer } from '@/hooks/useReportPdf';
 import {
   X,
   FileText,
@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils';
 interface Props {
   toasts: ReportToast[];
   onDismiss: (jobId: string) => void;
-  onView: (url: string, title: string, onExport?: ReportExportHandler) => void;
+  onView: (viewer: ReportViewer) => void;
   viewerOpen?: boolean;
 }
 
@@ -68,7 +68,7 @@ function ReportToastItem({
 }: {
   toast: ReportToast;
   onDismiss: (jobId: string) => void;
-  onView: (url: string, title: string, onExport?: ReportExportHandler) => void;
+  onView: (viewer: ReportViewer) => void;
 }) {
   const isDone = toast.status === 'done';
   const isError = toast.status === 'error';
@@ -101,7 +101,18 @@ function ReportToastItem({
   const handleView = () => {
     // Buka viewer dulu (blobUrl pindah ke state viewer), baru hapus toast —
     // aman karena dismissToast tidak me-revoke url-nya (khusus job pdf).
-    onView(toast.blobUrl!, toast.label, toast.onExport);
+    onView({
+      url: toast.blobUrl!,
+      title: toast.label,
+      onExport: toast.onExport,
+      textUrl: toast.textUrl,
+      filename: toast.filename,
+      paper: toast.paper,
+      linesPerPage: toast.linesPerPage,
+      cpi: toast.cpi,
+      showPages: toast.showPages,
+      jobId: toast.jobId
+    });
     onDismiss(toast.jobId);
   };
 

@@ -72,6 +72,8 @@ import {
   checkValidationKasGantungFn,
   generateKasGantungHeaderExportFn,
   generateKasGantungHeaderReportFn,
+  getKasGantungDetailFn,
+  getKasGantungHeaderByIdFn,
   getKasGantungHeaderFn
 } from '@/lib/apis/kasgantungheader.api';
 import FilterOptions from '@/components/custom-ui/FilterOptions';
@@ -2439,10 +2441,10 @@ const GridKasGantungHeader = () => {
     setPopOver(true);
   };
 
-  // Cetak bukti dijalankan di BACKEND (background job + socket). Frontend hanya
-  // mengirim id baris yang dicentang plus nama template .mrt-nya —
-  // LaporanKasGantung.mrt adalah bukti per transaksi, bukan laporan daftar.
-  // Progres render muncul di toast; PDF diambil setelah selesai.
+  // Cetak bukti dijalankan di BACKEND (background job + socket), sama seperti
+  // modul report lain. Text mode ikut di job yang sama tanpa disebut di sini:
+  // backend menurunkan LaporanKasGantungTEXT.mrt dari nama template grafisnya,
+  // dan kalau file itu ada, viewer otomatis menampilkan tab Text Mode.
   const handleReport = async () => {
     if (checkedRows.size === 0) {
       alert({

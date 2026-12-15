@@ -32,7 +32,10 @@ const Page = () => {
           getParameterFn({ isLookUp: 'true' })
         ]);
 
-        if (getStatusAktifLookup.type === 'local') {
+        if (
+          getStatusAktifLookup.type === 'local' &&
+          getStatusAktifLookup.data
+        ) {
           const grpsToFilter = ['STATUS AKTIF'];
 
           grpsToFilter.forEach((grp) => {
@@ -42,10 +45,19 @@ const Page = () => {
 
             dispatch(setData({ key: grp, data: filteredData }));
             dispatch(setType({ key: grp, type: getStatusAktifLookup.type }));
-            const defaultValue = filteredData
-              .map((item: any) => item.default)
-              .find((val: any) => val !== null || '');
-            dispatch(setDefault({ key: grp, isdefault: String(defaultValue) }));
+            // Baris non-default menyimpan default sebagai string kosong, jadi
+            // `!== null` salah memilih baris pertama. Pilih baris yang
+            // benar-benar bertanda default 'YA'.
+            const defaultItem = filteredData.find(
+              (item: any) => item.default === 'YA'
+            );
+
+            dispatch(
+              setDefault({
+                key: grp,
+                isdefault: defaultItem ? String(defaultItem.default) : ''
+              })
+            );
           });
         }
       } catch (err) {

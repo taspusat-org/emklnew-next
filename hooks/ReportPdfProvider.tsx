@@ -54,6 +54,13 @@ export function ReportPdfProvider({ children }: { children: React.ReactNode }) {
         url={viewer?.url ?? ''}
         title={viewer?.title}
         onExport={viewer?.onExport}
+        textUrl={viewer?.textUrl}
+        filename={viewer?.filename}
+        paper={viewer?.paper}
+        linesPerPage={viewer?.linesPerPage}
+        cpi={viewer?.cpi}
+        showPages={viewer?.showPages}
+        jobId={viewer?.jobId}
       />
     </ReportPdfContext.Provider>
   );

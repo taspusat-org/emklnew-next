@@ -38,7 +38,8 @@ const FormUserRole = ({
   const { data: roleData, refetch } = useGetRole();
   const roleUserDetail = useSelector((state: RootState) => state.user.value);
   const { data: userrole, isLoading: isLoadingUserRole } = useGetUserRole(
-    roleUserDetail?.id ?? 0 // Gunakan default 0 jika id undefined
+    // id user adalah UUID teks; 0 bikin Number/zod meleset.
+    roleUserDetail?.id ?? ''
   );
   useEffect(() => {
     if (popOver) {

@@ -36,10 +36,13 @@ describe('ReportToastContainer', () => {
       screen.getByRole('button', { name: /lihat laporan/i })
     );
 
+    // onView menerima satu objek ReportViewer: berkas text mode ikut di sana
+    // kalau modulnya punya template TEXT.
     expect(onView).toHaveBeenCalledWith(
-      baseToast.blobUrl,
-      baseToast.label,
-      undefined
+      expect.objectContaining({
+        url: baseToast.blobUrl,
+        title: baseToast.label
+      })
     );
     expect(onDismiss).toHaveBeenCalledWith('job-1');
   });

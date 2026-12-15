@@ -36,8 +36,8 @@ const FormJobParty = ({
   // popOver,
   onSubmit,
   isLoadingCreate // mode,
-  // isLoadingDelete
-} // isLoadingUpdate,
+  // isLoadingUpdate,
+} // isLoadingDelete
 : any) => {
   const { theme, resolvedTheme } = useTheme();
   const isDark = theme === 'dark' || resolvedTheme === 'dark';
