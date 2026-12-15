@@ -13,6 +13,7 @@ import {
   setType
 } from '@/lib/store/lookupSlice/lookupSlice';
 import { getPelayaranFn } from '@/lib/apis/pelayaran.api';
+import { IParameter } from '@/lib/types/parameter.type';
 
 const Page = () => {
   const dispatch = useDispatch();
@@ -42,23 +43,31 @@ const Page = () => {
         }
         dispatch(setType({ key: 'PELAYARAN', type: getPelayaranLookup.type }));
 
-        if (getStatusAktifLookup.type === 'local') {
+        if (
+          getStatusAktifLookup.type === 'local' &&
+          getStatusAktifLookup.data
+        ) {
           const grpsToFilter = ['STATUS AKTIF'];
 
           grpsToFilter.forEach((grp) => {
             const filteredData = getStatusAktifLookup.data.filter(
-              (item: any) => item.grp === grp
+              (item: IParameter) => item.grp === grp
             );
-            //
 
-            dispatch(setData({ key: grp, data: filteredData }));
-            dispatch(setType({ key: grp, type: getStatusAktifLookup.type }));
+            if (filteredData.length > 0) {
+              dispatch(setData({ key: grp, data: filteredData }));
+              dispatch(setType({ key: grp, type: getStatusAktifLookup.type }));
 
-            const defaultValue = filteredData
-              .map((item: any) => item.default)
-              .find((val: any) => val !== null || '');
+              const defaultItem = filteredData.find(
+                (item: IParameter) => item.default === 'YA'
+              );
 
-            dispatch(setDefault({ key: grp, isdefault: String(defaultValue) }));
+              const defaultValue = defaultItem
+                ? String(defaultItem.default)
+                : '';
+
+              dispatch(setDefault({ key: grp, isdefault: defaultValue }));
+            }
           });
         }
       } catch (err) {

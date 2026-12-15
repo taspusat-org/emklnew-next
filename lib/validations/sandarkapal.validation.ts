@@ -1,19 +1,26 @@
-import { REQUIRED_FIELD } from '@/constants/validation';
 import { z } from 'zod';
 import { dynamicRequiredMessage } from '../utils';
 
+// Aturan sama dengan DTO backend: backend tidak mentransformasi isian, jadi
+// trim & max dijaga di kedua sisi.
 export const sandarkapalSchema = z.object({
+  // id & statusaktif menyimpan id parameter (varchar UUID), bukan angka.
   id: z.string().nullable().optional(),
-  nama: z.string().nonempty({ message: dynamicRequiredMessage('NAMA') }),
-
+  nama: z
+    .string()
+    .trim()
+    .nonempty({ message: dynamicRequiredMessage('NAMA') })
+    .max(100, { message: 'NAMA MAKSIMAL 100 KARAKTER' }),
   keterangan: z
     .string()
+    .trim()
     .nonempty({ message: dynamicRequiredMessage('KETERANGAN') }),
 
-  statusaktif: z.string()
-    .min(1, { message: dynamicRequiredMessage('STATUSAKTIF') }),
+  statusaktif: z
+    .string()
+    .min(1, { message: dynamicRequiredMessage('STATUS AKTIF') }),
 
-  statusaktif_nama: z.string().nullable().optional()
+  statusaktif_text: z.string().nullable().optional()
 });
 
 export type SandarKapalInput = z.infer<typeof sandarkapalSchema>;

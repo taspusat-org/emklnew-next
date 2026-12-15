@@ -1,31 +1,27 @@
 import { z } from 'zod';
-import { dynamicRequiredMessage } from '../utils';
+import { zodNumberField } from '../utils/field-helpers';
 
-// Semua id/FK di sini bertipe text di PG (lihat memory uuid-as-number-pitfall) —
-// jangan pernah membungkusnya dengan Number() saat mengisi form.
-export const karyawanSchema = z.object({
+export const KaryawanSchema = z.object({
+  // id & relasi (lookup/status) menyimpan id (varchar UUID), bukan angka.
   id: z.string().nullable().optional(),
-  nama: z.string().nonempty({ message: dynamicRequiredMessage('NAMA') }),
 
-  jabatan_id: z.string().min(1, { message: dynamicRequiredMessage('JABATAN') }),
-  jabatan_nama: z.string().nullable().optional(),
-
-  // karyawan_id & absen_id mengacu ke sistem HR eksternal. karyawan_id TIDAK
-  // wajib: kolomnya punya FK self-reference ke karyawan(id) sehingga nilai
-  // sentinel lama ('0') selalu melanggar FK — backend menormalkannya jadi NULL.
-  karyawan_id: z.string().nullable().optional(),
-  absen_id: z.string().min(1, { message: dynamicRequiredMessage('ID ABSEN') }),
-  kodeabsen: z.string().nullable().optional(),
-
-  keterangan: z.string().nullable().optional(),
-
-  statusaktif: z
+  jabatan_id: z.string().nullable().optional(),
+  jabatan_id_text: z.string().nullable().optional(),
+  kodeabsen: z
     .string()
-    .min(1, { message: dynamicRequiredMessage('STATUSAKTIF') }),
-  // HARUS bernama *_text / *_nama yang dibuang service (statusaktif_text,
-  // jabatan_nama): ZodValidationPipe mengembalikan body ASLI tanpa strip,
-  // jadi field bantu yang tak dibuang akan ikut ke INSERT → "column does not exist"
-  statusaktif_text: z.string().nullable().optional()
+    .trim()
+    .max(200, { message: 'KODEABSEN MAKSIMAL 200 KARAKTER' })
+    .nullable()
+    .optional(),
+
+  karyawan_id: z.string().nullable().optional(),
+  karyawan_id_text: z.string().nullable().optional(),
+  nama: z.string().trim().nullable().optional(),
+  keterangan: z.string().trim().nullable().optional(),
+
+  statusaktif: z.string().nullable().optional(),
+  statusaktif_text: z.string().nullable().optional(),
+  absen_id: zodNumberField('ABSEN', { required: false, integer: true })
 });
 
-export type KaryawanInput = z.infer<typeof karyawanSchema>;
+export type KaryawanInput = z.infer<typeof KaryawanSchema>;

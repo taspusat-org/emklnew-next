@@ -616,3 +616,94 @@ export const generateUserRoleExportFn = async (
   const response = await api2.post('/userrole/export', payload);
   return response.data;
 };
+
+export const generateContainerReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/container/report', payload);
+  return response.data;
+};
+
+export const generateContainerExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/container/export', payload);
+  return response.data;
+};
+
+export const generateSandarKapalReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/sandarkapal/report', payload);
+  return response.data;
+};
+
+export const generateSandarKapalExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/sandarkapal/export', payload);
+  return response.data;
+};
+
+export const generateDaftarBankReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/daftarbank/report', payload);
+  return response.data;
+};
+
+export const generateDaftarBankExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/daftarbank/export', payload);
+  return response.data;
+};
+
+export const generateKodePajakReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/kodepajak/report', payload);
+  return response.data;
+};
+
+export const generateKodePajakExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/kodepajak/export', payload);
+  return response.data;
+};
+
+export const generateMenuReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/menu/report', payload);
+  return response.data;
+};
+
+export const generateSupplierReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/supplier/report', payload);
+  return response.data;
+};
+
+export const generateSupplierExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/supplier/export', payload);
+  return response.data;
+};
+
+export const generateKaryawanReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/karyawan/report', payload);
+  return response.data;
+};
+
+export const generateKaryawanExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/karyawan/export', payload);
+  return response.data;
+};

@@ -24,7 +24,7 @@ import FormJenisseal from './FormJenisseal';
 import { useQueryClient } from 'react-query';
 import {
   JenissealInput,
-  jenissealSchema
+  JenissealSchema
 } from '@/lib/validations/jenisseal.validation';
 
 import {
@@ -36,7 +36,14 @@ import {
 
 import { useSelector } from 'react-redux';
 import { RootState } from '@/lib/store/store';
-import { FaPrint, FaSort, FaSortDown, FaSortUp, FaTimes } from 'react-icons/fa';
+import {
+  FaFileExport,
+  FaPrint,
+  FaSort,
+  FaSortDown,
+  FaSortUp,
+  FaTimes
+} from 'react-icons/fa';
 import { Input } from '@/components/ui/input';
 import { api2 } from '@/lib/utils/AxiosInstance';
 import { useRouter } from 'next/navigation';
@@ -57,7 +64,7 @@ import { useAlert } from '@/lib/store/client/useAlert';
 import { Button } from '@/components/ui/button';
 import Image from 'next/image';
 import IcClose from '@/public/image/x.svg';
-import { IJenisseal } from '@/lib/types/jenisseal.type';
+import { filterJenisseal, IJenisseal } from '@/lib/types/jenisseal.type';
 import {
   clearOpenName,
   setClearLookup
@@ -79,6 +86,19 @@ import {
 } from '@/lib/utils';
 
 import { getJenissealFn } from '@/lib/apis/jenisseal.api';
+import {
+  HEADER_ROW_HEIGHT,
+  LIMIT,
+  NOMOR_CELL_BOX,
+  ROW_HEIGHT
+} from '@/constants/constant';
+import { useReportProgress } from '@/components/custom-ui/ReportProgressProvider';
+import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
+import {
+  generateJenissealExportFn,
+  generateJenissealReportFn
+} from '@/lib/apis/report.api';
+import { setHeaderData } from '@/lib/store/headerSlice/headerSlice';
 
 interface Filter {
   page: number;
@@ -115,8 +135,6 @@ const GridJenisseal = () => {
 
   const [totalPages, setTotalPages] = useState(1);
   const [popOver, setPopOver] = useState<boolean>(false);
-  // Dinaikkan setiap "Save & Add" untuk me-remount form (Dialog) agar semua
-  // LookUp re-init dari nilai form hasil resetAddForm.
   const [addFormKey, setAddFormKey] = useState<number>(0);
 
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -129,15 +147,15 @@ const GridJenisseal = () => {
   const hasAdjustedScrollRef = useRef<boolean>(false);
   const [isFetching, setIsFetching] = useState(false);
   const [isScrolling, setIsScrolling] = useState(false);
-  // Versi ref dari isScrolling: di-set sinkron agar pengecekan di dalam
-  // handleScroll yang sama langsung melihat nilai terbaru.
   const isScrollingRef = useRef(false);
   const [scrollDirection, setScrollDirection] = useState<'up' | 'down' | null>(
     null
   );
-  const pendingSelectIdxRef = useRef<number>(1); // default ke idx 1 (skip nomor/select)
+  const pendingSelectIdxRef = useRef<number>(1);
   const suppressScrollRef = useRef(false);
   const isPageTransitionRef = useRef(false);
+  const { start } = useReportProgress();
+  const { generateReport, generateExport } = useReportPdfContext();
 
   const lastScrollTopRef = useRef<number>(0);
   const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -159,7 +177,7 @@ const GridJenisseal = () => {
   const [inputValue, setInputValue] = useState<string>('');
   const [hasMore, setHasMore] = useState(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const lastDispatchedId = useRef<string | null>(null);
+  const lastDispatchedId = useRef<number | null>(null);
   const { mutateAsync: deleteJenisseal, isLoading: isLoadingDelete } =
     useDeleteJenisseal();
   const [columnsOrder, setColumnsOrder] = useState<readonly number[]>([]);
@@ -189,31 +207,23 @@ const GridJenisseal = () => {
   const [isAllSelected, setIsAllSelected] = useState(false);
   const { alert } = useAlert();
   const { user, cabang_id } = useSelector((state: RootState) => state.auth);
-  const getLookup = useSelector((state: RootState) => state.lookup.data);
+  const getCoa = useSelector((state: RootState) => state.lookup.data);
   const selectedRowRef = useRef<number>(0);
   useEffect(() => {
     selectedRowRef.current = selectedRow;
   }, [selectedRow]);
-  // ID baris yang baru disimpan (add/edit). Dipakai Row Combiner untuk
-  // memfokuskan baris itu BERDASARKAN ID (bukan index) setelah data window
-  // settle -- index bisa meleset karena window pagination ikut bergeser.
   const pendingFocusIdRef = useRef<string | null>(null);
+  const suppressRefetchRef = useRef(false);
   const activeFilterInputRef = useRef<HTMLElement | null>(null);
-  const [selectedCellKey, setSelectedCellKey] = useState<string>('nomor');
+  const [selectedCellKey, setSelectedCellKey] = useState<string>('nama');
   const streamBufferRef = useRef<Map<number, IJenisseal[]>>(new Map());
   const prefetchingPagesRef = useRef<Set<string>>(new Set());
   const STREAM_BUFFER_SIZE = 5;
   const WINDOW_SIZE = 5;
-  const ROW_HEIGHT = 27;
   const jumpToLastRef = useRef(false);
   const jumpToFirstRef = useRef(false);
-  // Modalitas input terakhir: 'keyboard' (Arrow/Page) atau 'pointer' (wheel/drag).
   const interactionModeRef = useRef<'keyboard' | 'pointer'>('pointer');
   const reanchorFromKeyboardRef = useRef(false);
-
-  // Saat window pagination bergeser, index setiap baris di array `rows` ikut
-  // bergeser sebanyak filters.limit. Fungsi ini menjaga agar baris DATA yang
-  // sama tetap ter-select dengan HANYA menggeser index (selectedRowRef).
   const shiftSelectionForWindow = (deltaRows: number) => {
     const next = Math.max(0, selectedRowRef.current + deltaRows);
     selectedRowRef.current = next;
@@ -221,13 +231,12 @@ const GridJenisseal = () => {
   };
 
   const forms = useForm<JenissealInput>({
-    resolver: mode === 'delete' ? undefined : zodResolver(jenissealSchema),
+    resolver: mode === 'delete' ? undefined : zodResolver(JenissealSchema),
     mode: 'onSubmit',
     defaultValues: {
       nama: '',
       keterangan: '',
-      statusaktif: '',
-      statusaktif_text: ''
+      statusaktif: ''
     }
   });
   const {
@@ -238,9 +247,9 @@ const GridJenisseal = () => {
   const router = useRouter();
   const [filters, setFilters] = useState<Filter>({
     page: 1,
-    limit: 50,
+    limit: LIMIT,
     search: '',
-    filters: { ...emptyFilters },
+    filters: filterJenisseal,
     sortBy: 'nama',
     sortDirection: 'asc'
   });
@@ -271,204 +280,92 @@ const GridJenisseal = () => {
     streamBufferRef.current = new Map();
     prefetchingPagesRef.current = new Set();
   };
+
   const columns = useMemo((): Column<IJenisseal>[] => {
     return [
       {
         key: 'nomor',
         name: 'NO',
-        width: 50,
+        width: 40,
         headerCellClass: 'column-headers',
         renderHeaderCell: () => (
-          <div className="flex h-full flex-col items-center gap-1">
-            <div className="headers-cell h-[50%] items-center justify-center text-center">
-              <p className="text-sm font-normal">No.</p>
+          <div className="flex h-full w-full flex-col gap-1">
+            <div
+              className="headers-cell h-[50%] w-full"
+              onContextMenu={(event) =>
+                setContextMenu(handleContextMenu(event))
+              }
+            >
+              <p className="w-full text-center text-sm font-normal">No.</p>
             </div>
 
-            <div
-              className="flex h-[50%] w-full cursor-pointer items-center justify-center"
-              onClick={() => handleClearAllFilters()}
-            >
-              <FaTimes className="bg-red-500 text-white" />
+            <div className={`h-[50%] w-[calc(100%+2px)] ${NOMOR_CELL_BOX}`}>
+              <div className="flex justify-center">
+                <Checkbox
+                  checked={isAllSelected}
+                  onCheckedChange={() => handleSelectAll()}
+                  id="header-checkbox"
+                />
+              </div>
+              <div
+                className="flex cursor-pointer items-center justify-center"
+                onClick={() => {
+                  discardPendingFilterUpdates();
+                  setFilters({
+                    ...filters,
+                    search: '',
+                    filters: {
+                      nama: '',
+                      keterangan: '',
+                      statusaktif: '',
+                      modifiedby: '',
+                      created_at: '',
+                      updated_at: ''
+                    }
+                  }),
+                    setInputValue('');
+                  setTimeout(() => {
+                    gridRef?.current?.selectCell({ rowIdx: 0, idx: 1 });
+                  }, 0);
+                }}
+              >
+                <FaTimes className="bg-red-500 text-white" />
+              </div>
             </div>
           </div>
         ),
         renderCell: (props: any) => {
-          const localIndex = rows.findIndex((row) => row.id === props.row.id);
+          const rowId = props.row.id;
+          const localIndex = rows.findIndex((row) => row.id === rowId);
           const absoluteNumber =
             localIndex === -1
               ? '—'
               : (minVisiblePage - 1) * filters.limit + localIndex + 1;
           return (
-            <div className="flex h-full w-full cursor-pointer items-center justify-center text-sm">
-              {absoluteNumber}
-            </div>
-          );
-        }
-      },
-      {
-        key: 'select',
-        name: '',
-        width: 50,
-        headerCellClass: 'column-headers',
-        renderHeaderCell: () => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-            <div className="headers-cell h-[50%]"></div>
-            <div className="flex h-[50%] w-full items-center justify-center">
-              <Checkbox
-                checked={isAllSelected}
-                onCheckedChange={() => handleSelectAll()}
-                id="header-checkbox"
-                className="mb-2"
-              />
-            </div>
-          </div>
-        ),
-        renderCell: ({ row }: { row: IJenisseal }) => (
-          <div className="flex h-full items-center justify-center">
-            <Checkbox
-              checked={checkedRows.has(row.id)}
-              onCheckedChange={() => handleRowSelect(row.id)}
-              id={`row-checkbox-${row.id}`}
-            />
-          </div>
-        )
-      },
-      {
-        key: 'nama',
-        name: 'Nama',
-        resizable: true,
-        draggable: true,
-        width: 300,
-        headerCellClass: 'column-headers',
-        renderHeaderCell: () => (
-          <div
-            title="NAMA"
-            className="flex h-full cursor-pointer flex-col items-center gap-1"
-          >
             <div
-              className="headers-cell h-[50%] px-8"
-              onClick={() => handleSort('nama')}
-              onContextMenu={(event) =>
-                setContextMenu(handleContextMenu(event))
-              }
+              className={`-ml-[5px] h-full w-[calc(100%+9px)] cursor-pointer ${NOMOR_CELL_BOX}`}
             >
-              <p
-                className={`text-sm ${
-                  filters.sortBy === 'nama' ? 'font-bold' : 'font-normal'
-                }`}
-              >
-                Nama
-              </p>
-              <div className="ml-2">
-                {filters.sortBy === 'nama' &&
-                filters.sortDirection === 'asc' ? (
-                  <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'nama' &&
-                  filters.sortDirection === 'desc' ? (
-                  <FaSortDown className="font-bold" />
-                ) : (
-                  <FaSort className="text-zinc-400" />
-                )}
+              <div className="flex justify-center">
+                <Checkbox
+                  checked={checkedRows.has(rowId)}
+                  onCheckedChange={() => handleRowSelect(rowId)}
+                  id={`row-checkbox-${rowId}`}
+                />
+              </div>
+              <div className="flex justify-center text-sm">
+                {absoluteNumber}
               </div>
             </div>
-            <div className="relative h-[50%] w-full px-1">
-              <FilterInput
-                colKey="nama"
-                value={filters.filters.nama || ''}
-                onChange={(value) => handleFilterInputChange('nama', value)}
-                onClear={() => handleClearFilter('nama')}
-                inputRef={(el) => {
-                  inputColRefs.current['nama'] = el;
-                }}
-              />
-            </div>
-          </div>
-        ),
-        renderCell: (props: any) => {
-          const columnFilter = filters.filters.nama || '';
-          const cellValue = props.row.nama || '';
-          return (
-            <div
-              title={cellValue}
-              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
-            >
-              {highlightText(cellValue, filters.search, columnFilter)}
-            </div>
           );
         }
       },
-      {
-        key: 'keterangan',
-        name: 'Keterangan',
-        resizable: true,
-        draggable: true,
-        width: 300,
-        headerCellClass: 'column-headers',
-        renderHeaderCell: () => (
-          <div
-            title="KETERANGAN"
-            className="flex h-full cursor-pointer flex-col items-center gap-1"
-          >
-            <div
-              className="headers-cell h-[50%] px-8"
-              onClick={() => handleSort('keterangan')}
-              onContextMenu={(event) =>
-                setContextMenu(handleContextMenu(event))
-              }
-            >
-              <p
-                className={`text-sm ${
-                  filters.sortBy === 'keterangan' ? 'font-bold' : 'font-normal'
-                }`}
-              >
-                Keterangan
-              </p>
-              <div className="ml-2">
-                {filters.sortBy === 'keterangan' &&
-                filters.sortDirection === 'asc' ? (
-                  <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'keterangan' &&
-                  filters.sortDirection === 'desc' ? (
-                  <FaSortDown className="font-bold" />
-                ) : (
-                  <FaSort className="text-zinc-400" />
-                )}
-              </div>
-            </div>
-            <div className="relative h-[50%] w-full px-1">
-              <FilterInput
-                colKey="keterangan"
-                value={filters.filters.keterangan || ''}
-                onChange={(value) =>
-                  handleFilterInputChange('keterangan', value)
-                }
-                onClear={() => handleClearFilter('keterangan')}
-                inputRef={(el) => {
-                  inputColRefs.current['keterangan'] = el;
-                }}
-              />
-            </div>
-          </div>
-        ),
-        renderCell: (props: any) => {
-          const columnFilter = filters.filters.keterangan || '';
-          const cellValue = props.row.keterangan || '';
-          return (
-            <div
-              title={cellValue}
-              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
-            >
-              {highlightText(cellValue, filters.search, columnFilter)}
-            </div>
-          );
-        }
-      },
+
       {
         key: 'statusaktif',
         name: 'Status Aktif',
         resizable: true,
         draggable: true,
-        width: 100,
+        width: 70,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
           <div
@@ -551,13 +448,146 @@ const GridJenisseal = () => {
         }
       },
       {
+        key: 'nama',
+        name: 'Nama',
+        resizable: true,
+        draggable: true,
+        width: 200,
+        headerCellClass: 'column-headers',
+        renderHeaderCell: (column: any) => (
+          <div
+            title="NAMA"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
+            <div
+              className="headers-cell h-[50%] px-8"
+              onClick={() => handleSort('nama')}
+              onContextMenu={(event) =>
+                setContextMenu(handleContextMenu(event))
+              }
+            >
+              <p
+                className={`text-sm ${
+                  filters.sortBy === 'nama' ? 'font-bold' : 'font-normal'
+                }`}
+              >
+                Nama
+              </p>
+              <div className="ml-2">
+                {filters.sortBy === 'nama' &&
+                filters.sortDirection === 'asc' ? (
+                  <FaSortUp className="font-bold" />
+                ) : filters.sortBy === 'nama' &&
+                  filters.sortDirection === 'desc' ? (
+                  <FaSortDown className="font-bold" />
+                ) : (
+                  <FaSort className="text-zinc-400" />
+                )}
+              </div>
+            </div>
+            <div className="relative h-[50%] w-full px-1">
+              <FilterInput
+                colKey="nama"
+                value={filters.filters.nama || ''}
+                onChange={(value) => handleFilterInputChange('nama', value)}
+                onClear={() => handleClearFilter('nama')}
+                inputRef={(el) => {
+                  inputColRefs.current['nama'] = el;
+                }}
+              />
+            </div>
+          </div>
+        ),
+        renderCell: (props: any) => {
+          const columnFilter = filters.filters.nama || '';
+          const cellValue = props.row.nama || '';
+          return (
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
+          );
+        }
+      },
+      {
+        key: 'keterangan',
+        name: 'Keterangan',
+        resizable: true,
+        draggable: true,
+        width: 300,
+        headerCellClass: 'column-headers',
+        renderHeaderCell: (column: any) => (
+          <div
+            title="KETERANGAN"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
+            <div
+              className="headers-cell h-[50%] px-8"
+              onClick={() => handleSort('keterangan')}
+              onContextMenu={(event) =>
+                setContextMenu(handleContextMenu(event))
+              }
+            >
+              <p
+                className={`text-sm ${
+                  filters.sortBy === 'keterangan' ? 'font-bold' : 'font-normal'
+                }`}
+              >
+                Keterangan
+              </p>
+              <div className="ml-2">
+                {filters.sortBy === 'keterangan' &&
+                filters.sortDirection === 'asc' ? (
+                  <FaSortUp className="font-bold" />
+                ) : filters.sortBy === 'keterangan' &&
+                  filters.sortDirection === 'desc' ? (
+                  <FaSortDown className="font-bold" />
+                ) : (
+                  <FaSort className="text-zinc-400" />
+                )}
+              </div>
+            </div>
+            <div className="relative h-[50%] w-full px-1">
+              <FilterInput
+                colKey="keterangan"
+                value={filters.filters.keterangan || ''}
+                onChange={(value) =>
+                  handleFilterInputChange('keterangan', value)
+                }
+                onClear={() => handleClearFilter('keterangan')}
+                inputRef={(el) => {
+                  inputColRefs.current['keterangan'] = el;
+                }}
+              />
+            </div>
+          </div>
+        ),
+        renderCell: (props: any) => {
+          const columnFilter = filters.filters.keterangan || '';
+          const cellValue = props.row.keterangan || '';
+          return (
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
+          );
+        }
+      },
+
+      {
         key: 'modifiedby',
         name: 'Modified By',
         resizable: true,
         draggable: true,
+
         headerCellClass: 'column-headers',
-        width: 150,
-        renderHeaderCell: () => (
+
+        width: 100,
+        renderHeaderCell: (column: any) => (
           <div
             title="MODIFIED BY"
             className="flex h-full cursor-pointer flex-col items-center gap-1"
@@ -624,7 +654,7 @@ const GridJenisseal = () => {
         draggable: true,
         headerCellClass: 'column-headers',
         width: 170,
-        renderHeaderCell: () => (
+        renderHeaderCell: (column: any) => (
           <div
             title="CREATED AT"
             className="flex h-full cursor-pointer flex-col items-center gap-1"
@@ -689,9 +719,11 @@ const GridJenisseal = () => {
         name: 'Updated At',
         resizable: true,
         draggable: true,
+
         headerCellClass: 'column-headers',
+
         width: 170,
-        renderHeaderCell: () => (
+        renderHeaderCell: (column: any) => (
           <div
             title="UPDATED AT"
             className="flex h-full cursor-pointer flex-col items-center gap-1"
@@ -752,7 +784,7 @@ const GridJenisseal = () => {
         }
       }
     ];
-  }, [filters, checkedRows, isAllSelected, rows, minVisiblePage]);
+  }, [filters, checkedRows, isAllSelected, rows, getCoa, minVisiblePage]);
 
   const pendingUpdates = useRef<Record<string, string>>({});
 
@@ -771,6 +803,7 @@ const GridJenisseal = () => {
       setCurrentPage(1);
       setSelectedRow(0);
       resetBufferingCache();
+      // gridRef?.current?.scrollToCell?.({ rowIdx: 0, idx: 0 });
     }, 300)
   ).current;
 
@@ -784,12 +817,13 @@ const GridJenisseal = () => {
       cancelPreviousRequest(abortControllerRef);
       pendingUpdates.current[colKey] = value;
 
+      // ✅ Hanya track jika activeElement memang filter input kolom ini
       const active = document.activeElement as HTMLElement | null;
       if (
         active &&
         (active.classList.contains('filter-input') ||
           active.tagName === 'INPUT') &&
-        active !== inputRef.current
+        active !== inputRef.current // bukan global search
       ) {
         activeFilterInputRef.current = active;
       }
@@ -825,37 +859,8 @@ const GridJenisseal = () => {
     setIsAllSelected(false);
     setRows([]);
     setCurrentPage(1);
-    setSelectedRow(0);
     resetBufferingCache();
   }, []);
-  // Tombol silang di header kolom NO: kosongkan SEMUA filter kolom + search
-  // global dan kembalikan grid ke keadaan awal load (window bulk 5 halaman,
-  // baris pertama terpilih). Wajib ikut resetBufferingCache/setRows/
-  // setCurrentPage: kalau hanya setFilters, shouldBulkFetch tetap false -> hanya
-  // 1 halaman (1-50) yang di-fetch, halaman 2-5 di cache masih berisi data
-  // hasil filter lama, dan tampilan filter (mis. opsi status) sudah kembali ALL
-  // padahal datanya belum.
-  const handleClearAllFilters = () => {
-    cancelPreviousRequest(abortControllerRef);
-    discardPendingFilterUpdates();
-    activeFilterInputRef.current = null;
-    pendingSelectIdxRef.current = 1;
-    setFilters((prev) => ({
-      ...prev,
-      search: '',
-      page: 1,
-      filters: { ...emptyFilters }
-    }));
-    setInputValue('');
-    setCheckedRows(new Set());
-    setIsAllSelected(false);
-    setRows([]);
-    setCurrentPage(1);
-    setSelectedRow(0);
-    selectedRowRef.current = 0;
-    setFetchedPages(new Set([1]));
-    resetBufferingCache();
-  };
 
   const { clearError } = useFormError();
 
@@ -871,7 +876,7 @@ const GridJenisseal = () => {
     setCurrentPage(1);
     setFilters((prev) => ({
       ...prev,
-      filters: { ...emptyFilters },
+      ...filters,
       search: searchValue,
       page: 1
     }));
@@ -916,7 +921,7 @@ const GridJenisseal = () => {
     setRows([]);
   };
 
-  const handleRowSelect = (rowId: string) => {
+  const handleRowSelect = (rowId: number) => {
     setCheckedRows((prev) => {
       const updated = new Set(prev);
       if (updated.has(rowId)) {
@@ -941,6 +946,8 @@ const GridJenisseal = () => {
 
   const handleFilterRows = (val: string) => {
     setIsFilteringRows(true);
+    // setLocalSelectedValue(val);
+    // onChange?.(val);
     setTimeout(() => {
       setIsFilteringRows(false);
     }, 1000);
@@ -953,7 +960,9 @@ const GridJenisseal = () => {
     pendingSelectIdxRef.current = 1;
     setFilters((prev) => ({
       ...prev,
-      filters: { ...prev.filters },
+      filters: {
+        ...prev.filters
+      },
       search: '',
       page: 1
     }));
@@ -978,7 +987,7 @@ const GridJenisseal = () => {
 
     resizeDebounceTimeout.current = setTimeout(() => {
       saveGridConfig(
-        String(user.id),
+        String(user?.id),
         'GridJenisseal',
         [...columnsOrder],
         newWidthMap
@@ -998,7 +1007,7 @@ const GridJenisseal = () => {
       newOrder.splice(targetIndex, 0, newOrder.splice(sourceIndex, 1)[0]);
 
       saveGridConfig(
-        String(user.id),
+        String(user?.id),
         'GridJenisseal',
         [...newOrder],
         columnsWidth
@@ -1042,7 +1051,7 @@ const GridJenisseal = () => {
     scrollPositionRef.current = scrollTop;
     scrollContainerRef.current = currentTarget;
 
-    const rowHeight = ROW_HEIGHT;
+    const rowHeight = 27;
     const firstVisibleRow = Math.floor(scrollTop / rowHeight);
     const lastVisibleRow = Math.floor((scrollTop + clientHeight) / rowHeight);
 
@@ -1461,13 +1470,10 @@ const GridJenisseal = () => {
       handleGoToLastPage
     ]
   );
-
-  // Cache default STATUS AKTIF ("AKTIF") supaya tidak fetch berulang.
   const statusAktifDefaultRef = useRef<{ id: string; text: string } | null>(
     null
   );
 
-  // Reset form mode "add" sekaligus set default STATUS AKTIF = "AKTIF".
   const resetAddForm = async () => {
     let aktif = statusAktifDefaultRef.current;
     if (!aktif) {
@@ -1491,8 +1497,8 @@ const GridJenisseal = () => {
     forms.reset({
       nama: '',
       keterangan: '',
-      statusaktif: aktif.id,
-      statusaktif_text: aktif.text
+      statusaktif: '',
+      text: ''
     });
   };
 
@@ -1518,14 +1524,23 @@ const GridJenisseal = () => {
         setPopOver(false);
       }
       if (mode !== 'delete') {
+        suppressRefetchRef.current = true;
         const response = await api2.get(
           `/redis/get/jenisseal-page-${pageNumber}`
         );
         setRows([]);
         setRows(response.data);
+        const loadedRows: IJenisseal[] = Array.isArray(response.data)
+          ? response.data
+          : [];
+        const focusIdx =
+          focusId != null
+            ? loadedRows.findIndex((r) => String(r.id) === String(focusId))
+            : -1;
+        const targetIndex = focusIdx >= 0 ? focusIdx : indexOnPage;
         setIsDataUpdated(true);
         setVisiblePages(fetchedPages);
-        setSelectedRow(indexOnPage);
+        setSelectedRow(targetIndex);
         setPageDataCache(
           new Map(
             Object.entries(pagedData).map(([key, value]) => [
@@ -1544,10 +1559,27 @@ const GridJenisseal = () => {
 
         setTimeout(() => {
           gridRef?.current?.selectCell({
-            rowIdx: indexOnPage,
+            rowIdx: targetIndex,
             idx: 1
           });
         }, 200);
+
+        if (focusId != null) {
+          [120, 320, 620].forEach((d) =>
+            setTimeout(() => {
+              pendingFocusIdRef.current = String(focusId);
+            }, d)
+          );
+          setTimeout(() => {
+            if (String(pendingFocusIdRef.current) === String(focusId)) {
+              pendingFocusIdRef.current = null;
+            }
+          }, 950);
+        }
+
+        setTimeout(() => {
+          suppressRefetchRef.current = false;
+        }, 1000);
       }
 
       setIsDataUpdated(false);
@@ -1567,7 +1599,6 @@ const GridJenisseal = () => {
           await deleteJenisseal(selectedRowId as unknown as string, {
             onSuccess: () => {
               setPopOver(false);
-
               setRows((prevRows) =>
                 prevRows.filter((row) => row.id !== selectedRowId)
               );
@@ -1650,7 +1681,6 @@ const GridJenisseal = () => {
               )
           }
         );
-        queryClient.invalidateQueries('jenisseals');
       }
     } catch (error: any) {
       if (error?.response?.status !== 400) {
@@ -1663,6 +1693,7 @@ const GridJenisseal = () => {
 
   const handleEdit = () => {
     if (selectedRow !== null) {
+      const rowData = rows[selectedRow];
       dispatch(setClearLookup(false));
       fillFormFromRow(rows[selectedRow]);
       setPopOver(true);
@@ -1687,79 +1718,100 @@ const GridJenisseal = () => {
   };
 
   const handleReport = async () => {
-    try {
-      dispatch(setProcessing());
-      const now = new Date();
-      const pad = (n: any) => n.toString().padStart(2, '0');
-      const tglcetak = `${pad(now.getDate())}-${pad(
-        now.getMonth() + 1
-      )}-${now.getFullYear()} ${pad(now.getHours())}:${pad(
-        now.getMinutes()
-      )}:${pad(now.getSeconds())}`;
-      const { page, limit, ...filtersWithoutLimit } = filters;
+    const { page, limit, ...filtersWithoutLimit } = filters;
 
-      const response = await getJenissealFn(filtersWithoutLimit);
-      const reportRows = response.data.map((row) => ({
-        ...row,
+    await generateReport({
+      label: 'Jenisseal',
+      payload: {
+        mrtName: 'LaporanJenisseal.mrt',
         judullaporan: 'Laporan Jenis Seal',
-        usercetak: user.username,
-        tglcetak: tglcetak,
-        judul: 'PT.TRANSPORINDO AGUNG SEJAHTERA'
-      }));
-      sessionStorage.setItem(
-        'filtersWithoutLimit',
-        JSON.stringify(filtersWithoutLimit)
-      );
-      import('stimulsoft-reports-js/Scripts/stimulsoft.blockly.editor')
-        .then((module) => {
-          const { Stimulsoft } = module;
-          Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-            '/fonts/tahoma.ttf',
-            'Tahoma'
-          );
-          Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-            '/fonts/tahomabd.ttf',
-            'Tahoma'
-          );
-          Stimulsoft.Base.StiLicense.Key =
-            '6vJhGtLLLz2GNviWmUTrhSqnOItdDwjBylQzQcAOiHksEid1Z5nN/hHQewjPL/4/AvyNDbkXgG4Am2U6dyA8Ksinqp' +
-            '6agGqoHp+1KM7oJE6CKQoPaV4cFbxKeYmKyyqjF1F1hZPDg4RXFcnEaYAPj/QLdRHR5ScQUcgxpDkBVw8XpueaSFBs' +
-            'JVQs/daqfpFiipF1qfM9mtX96dlxid+K/2bKp+e5f5hJ8s2CZvvZYXJAGoeRd6iZfota7blbsgoLTeY/sMtPR2yutv' +
-            'gE9TafuTEhj0aszGipI9PgH+A/i5GfSPAQel9kPQaIQiLw4fNblFZTXvcrTUjxsx0oyGYhXslAAogi3PILS/DpymQQ' +
-            '0XskLbikFsk1hxoN5w9X+tq8WR6+T9giI03Wiqey+h8LNz6K35P2NJQ3WLn71mqOEb9YEUoKDReTzMLCA1yJoKia6Y' +
-            'JuDgUf1qamN7rRICPVd0wQpinqLYjPpgNPiVqrkGW0CQPZ2SE2tN4uFRIWw45/IITQl0v9ClCkO/gwUtwtuugegrqs' +
-            'e0EZ5j2V4a1XDmVuJaS33pAVLoUgK0M8RG72';
+        search: filtersWithoutLimit.search,
+        filters: filtersWithoutLimit.filters,
+        sortBy: filtersWithoutLimit.sortBy,
+        sortDirection: filtersWithoutLimit.sortDirection
+      },
+      apiFn: generateJenissealReportFn,
+      onExport: () => handleExportExcel()
+    });
+  };
 
-          const report = new Stimulsoft.Report.StiReport();
-          const dataSet = new Stimulsoft.System.Data.DataSet('Data');
+  // const handleReport = async () => {
+  //   const rowId = Array.from(checkedRows)[0];
+  //   const now = new Date();
+  //   const pad = (n: any) => n.toString().padStart(2, '0');
+  //   const tglcetak = `${pad(now.getDate())}-${pad(
+  //     now.getMonth() + 1
+  //   )}-${now.getFullYear()} ${pad(now.getHours())}:${pad(
+  //     now.getMinutes()
+  //   )}:${pad(now.getSeconds())}`;
+  //   const { page, limit, ...filtersWithoutLimit } = filters;
+  //   dispatch(setProcessing()); // Show loading overlay when the request starts
 
-          report.loadFile('/reports/LaporanJenisseal.mrt');
-          report.dictionary.dataSources.clear();
-          dataSet.readJson({ data: reportRows });
-          report.regData(dataSet.dataSetName, '', dataSet);
-          report.dictionary.synchronize();
+  //   try {
+  //     // const response = await getPengeluaranHeaderByIdFn(
+  //     //   rowId,
+  //     //   filtersWithoutLimit
+  //     // );
 
-          report.renderAsync(() => {
-            report.exportDocumentAsync((pdfData: any) => {
-              const pdfBlob = new Blob([new Uint8Array(pdfData)], {
-                type: 'application/pdf'
-              });
-              const pdfUrl = URL.createObjectURL(pdfBlob);
+  //     const response = await getJenissealFn(filtersWithoutLimit);
+  //     const reportRows = response.data.map((row) => ({
+  //       ...row,
+  //       judullaporan: 'Laporan Jenisseal',
+  //       usercetak: user.username,
+  //       tglcetak: tglcetak,
+  //       judul: 'PT.TRANSPORINDO AGUNG SEJAHTERA'
+  //     }));
 
-              sessionStorage.setItem('pdfUrl', pdfUrl);
+  //     // const responseDetail = await getPengeluaranDetailFn(rowId);
+  //     // const totalNominal = responseDetail.data.reduce(
+  //     //   (sum: number, i: any) => sum + Number(i.nominal || 0),
+  //     //   0
+  //     // );
+  //     if (response.data === null || response.data.length === 0) {
+  //       alert({
+  //         title: 'DATA TIDAK TERSEDIA!',
+  //         variant: 'danger',
+  //         submitText: 'OK'
+  //       });
+  //     } else {
+  //       const reportRows = response.data.map((row: any) => ({
+  //         ...row,
+  //         judullaporan: 'Laporan Jenisseal',
+  //         usercetak: user.username,
+  //         tglcetak,
+  //         // terbilang: numberToTerbilang(totalNominal),
+  //         judul: `Laporan Jenisseal`
+  //       }));
+  //       console.log('reportRows', reportRows);
+  //       dispatch(setReportData(reportRows));
+  //       // dispatch(setDetailDataReport(responseDetail.data));
+  //       window.open('/reports/designer', '_blank');
+  //     }
+  //   } catch (error) {
+  //     console.error('Error generating report:', error);
+  //     alert({
+  //       title: 'Terjadi kesalahan saat memuat data!',
+  //       variant: 'danger',
+  //       submitText: 'OK'
+  //     });
+  //   } finally {
+  //     dispatch(setProcessed()); // Hide loading overlay when the request is finished
+  //   }
+  // };
 
-              window.open('/reports/jenisseal', '_blank');
-            }, Stimulsoft.Report.StiExportFormat.Pdf);
-          });
-        })
-        .catch((error) => {
-          console.error('Failed to load Stimulsoft:', error);
-        });
-    } catch (error) {
-      dispatch(setProcessed());
-    } finally {
-      dispatch(setProcessed());
-    }
+  const handleExportExcel = async () => {
+    const { page, limit, ...filtersWithoutLimit } = filters;
+
+    await generateExport({
+      label: 'Export Jenis Seal',
+      payload: {
+        search: filtersWithoutLimit.search,
+        filters: filtersWithoutLimit.filters,
+        sortBy: filtersWithoutLimit.sortBy,
+        sortDirection: filtersWithoutLimit.sortDirection
+      },
+      apiFn: generateJenissealExportFn
+    });
   };
 
   document.querySelectorAll('.column-headers').forEach((element) => {
@@ -1784,6 +1836,9 @@ const GridJenisseal = () => {
       </div>
     );
   }
+  const handleResequence = () => {
+    router.push('/dashboard/resequence');
+  };
   function LoadRowsRenderer() {
     return (
       <div>
@@ -1803,7 +1858,7 @@ const GridJenisseal = () => {
       await resetAddForm();
       setPopOver(true);
     } catch (error) {
-      console.error('Error add jenis seal:', error);
+      console.error('Error add jenisseal:', error);
     }
   };
 
@@ -1839,6 +1894,9 @@ const GridJenisseal = () => {
             });
 
             if (data?.data && data.data.length > 0) {
+              console.log(
+                `[StreamBuffer] ✅ Berhasil masuk cache: Page ${pageNum}`
+              );
               streamBufferRef.current = new Map(streamBufferRef.current);
               streamBufferRef.current.set(pageNum, data.data);
             }
@@ -1867,9 +1925,9 @@ const GridJenisseal = () => {
     }
   }, [rows, isFirstLoad]);
   useEffect(() => {
-    if (user.id) {
+    if (user?.id) {
       loadGridConfig(
-        String(user.id),
+        String(user?.id),
         'GridJenisseal',
         columns,
         setColumnsOrder,
@@ -1880,9 +1938,24 @@ const GridJenisseal = () => {
 
   useEffect(() => {
     if (isSubmitSuccessful) {
+      // reset();
+      // Pastikan fokus terjadi setelah repaint
       requestAnimationFrame(() => setFocus('nama'));
     }
   }, [isSubmitSuccessful, setFocus]);
+
+  // useEffect(() => {
+  //   if (isFirstLoad) {
+  //     setFilters((prevFilters) => ({
+  //       ...prevFilters,
+  //       filters: {
+  //         ...prevFilters.filters
+  //       },
+  //       page: 1
+  //     }));
+  //     resetBufferingCache(); // ADDED
+  //   }
+  // }, [filters, isFirstLoad]);
 
   // 1. Bulk Fetch Initialization
   useEffect(() => {
@@ -1891,7 +1964,8 @@ const GridJenisseal = () => {
         !shouldBulkFetch ||
         !allJenisseal ||
         isDataUpdated ||
-        isAfterMutation
+        isAfterMutation ||
+        suppressRefetchRef.current
       ) {
         return;
       }
@@ -1958,13 +2032,27 @@ const GridJenisseal = () => {
 
   // 2. Pagination Fetch & Scroll Adjustment
   useEffect(() => {
-    if (shouldBulkFetch || isDataUpdated || isAfterMutation) {
+    if (
+      shouldBulkFetch ||
+      isDataUpdated ||
+      isAfterMutation ||
+      suppressRefetchRef.current
+    ) {
       return;
     }
 
     if (!allJenisseal) return;
 
     const newRows = allJenisseal.data || [];
+
+    const scrollContainer = scrollContainerRef.current;
+    const scrollBeforeUpdate = scrollContainer
+      ? {
+          scrollTop: scrollContainer.scrollTop,
+          scrollHeight: scrollContainer.scrollHeight,
+          clientHeight: scrollContainer.clientHeight
+        }
+      : null;
 
     setPageDataCache((prevCache) => {
       const newCache = new Map(prevCache);
@@ -2015,8 +2103,11 @@ const GridJenisseal = () => {
     setTimeout(() => {
       setIsTransitioning(false);
       setIsFetching(false);
+      const maxVis = Math.max(...visiblePages);
+      const minVis = Math.min(...visiblePages);
 
-      const isScrollDown = currentPage >= Math.max(...visiblePages);
+      // Tentukan arah: jika currentPage > maxVisible sebelumnya = scroll down, sebaliknya up
+      const isScrollDown = currentPage >= maxVis;
       const pagesToPrefetch = isScrollDown
         ? Array.from(
             { length: STREAM_BUFFER_SIZE },
@@ -2054,7 +2145,6 @@ const GridJenisseal = () => {
       prevMinPageRef.current = newMinPage;
       prevRowsLengthRef.current = combinedRows.length;
 
-      // --- Fokus baris yang baru disimpan (add/edit) BERDASARKAN ID ---
       if (pendingFocusIdRef.current != null) {
         const fid = pendingFocusIdRef.current;
         pendingFocusIdRef.current = null;
@@ -2073,6 +2163,7 @@ const GridJenisseal = () => {
       }
 
       if (jumpToFirstRef.current) {
+        // Ctrl+Home — selalu idx 0
         jumpToFirstRef.current = false;
         setSelectedRow(0);
         setTimeout(() => {
@@ -2129,12 +2220,15 @@ const GridJenisseal = () => {
     if (pendingScrollAdjustment.current !== 0 && scrollContainerRef.current) {
       const container = scrollContainerRef.current;
 
+      // Geser scroll seketika (Sync)
       container.scrollTop += pendingScrollAdjustment.current;
 
+      // Update referensi agar sistem tidak mengira user scroll manual
       scrollPositionRef.current = container.scrollTop;
       lastScrollTopRef.current = container.scrollTop;
       hasAdjustedScrollRef.current = true;
 
+      // Reset
       pendingScrollAdjustment.current = 0;
 
       if (reanchorFromKeyboardRef.current) {
@@ -2149,6 +2243,16 @@ const GridJenisseal = () => {
     }
   }, [rows]);
 
+  useEffect(() => {
+    if (rows.length > 0 && selectedRow !== null) {
+      const selectedRowData = rows[selectedRow];
+      // dispatch(setHeaderData(selectedRowData));
+      if (selectedRowData?.id !== lastDispatchedId.current) {
+        dispatch(setHeaderData(selectedRowData));
+        lastDispatchedId.current = selectedRowData?.id;
+      }
+    }
+  }, [rows, selectedRow, dispatch]);
   useEffect(() => {
     const preventScrollOnSpace = (event: KeyboardEvent) => {
       if (
@@ -2189,6 +2293,35 @@ const GridJenisseal = () => {
       cell.setAttribute('tabindex', '-1');
     });
   }, []);
+  useEffect(() => {
+    const preventScrollOnSpace = (event: KeyboardEvent) => {
+      // Cek apakah target yang sedang fokus adalah input atau textarea
+      if (
+        event.key === ' ' &&
+        !(
+          event.target instanceof HTMLInputElement ||
+          event.target instanceof HTMLTextAreaElement
+        )
+      ) {
+        event.preventDefault(); // Mencegah scroll pada tombol space jika bukan di input
+      }
+    };
+
+    // Menambahkan event listener saat komponen di-mount
+    document.addEventListener('keydown', preventScrollOnSpace);
+
+    // Menghapus event listener saat komponen di-unmount
+    return () => {
+      document.removeEventListener('keydown', preventScrollOnSpace);
+    };
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      window.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
 
   // --- Reset Flag Transisi saat selesai
   useEffect(() => {
@@ -2199,31 +2332,24 @@ const GridJenisseal = () => {
     }
   }, [isTransitioning, isFetching]);
 
-  // Isi form dari baris terpilih. Dipanggil SINKRON sebelum modal dibuka (bukan
-  // hanya lewat effect): LookUp membaca `lookupNama` (forms.getValues) saat
-  // mount, sedangkan effect baru jalan SETELAH commit dan forms.setValue tidak
-  // memicu re-render. Setelah Add, mode tetap 'add' sehingga effect melewati
-  // pengisian -> Edit langsung sesudah Add membuka LookUp dengan teks kosong.
   const fillFormFromRow = (rowData?: IJenisseal) => {
     if (!rowData) return;
-    forms.setValue('id', rowData?.id ?? '');
+    forms.setValue('id', String(rowData?.id ?? ''));
     forms.setValue('nama', rowData?.nama);
     forms.setValue('keterangan', rowData?.keterangan);
-    forms.setValue('statusaktif', String(rowData?.statusaktif ?? ''));
-    forms.setValue('statusaktif_text', rowData?.statusaktif_text ?? '');
+
+    forms.setValue('statusaktif', rowData?.statusaktif ?? '');
+    forms.setValue('text', rowData?.text ?? '');
   };
 
   useEffect(() => {
     if (selectedRow !== null && rows.length > 0 && mode !== 'add') {
       fillFormFromRow(rows[selectedRow]);
     }
-    // JANGAN forms.reset() saat mode 'add' di sini — effect ikut ter-trigger
-    // saat `rows` di-update background fetch selama modal Add terbuka, dan akan
-    // me-reset nilai yang baru diisi user. Reset add-mode ditangani
-    // handleAdd()/onSuccess() lewat resetAddForm().
   }, [forms, selectedRow, rows, mode]);
 
   useEffect(() => {
+    // Initialize the refs based on columns dynamically
     columns.forEach((col) => {
       if (!inputColRefs.current[col.key]) {
         inputColRefs.current[col.key] = null;
@@ -2235,15 +2361,17 @@ const GridJenisseal = () => {
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         clearError();
-        forms.reset();
-        setMode('');
+        forms.reset(); // Reset the form when the Escape key is pressed
+        setMode(''); // Reset the mode to empty
         setPopOver(false);
         dispatch(clearOpenName());
       }
     };
 
+    // Add event listener for keydown when the component is mounted
     document.addEventListener('keydown', handleEscape);
 
+    // Cleanup event listener when the component is unmounted or the effect is re-run
     return () => {
       document.removeEventListener('keydown', handleEscape);
     };
@@ -2332,7 +2460,7 @@ const GridJenisseal = () => {
             <DraggableColumn
               defaultColumns={columns}
               saveColumns={finalColumns}
-              userId={String(user.id)}
+              userId={String(user?.id)}
               gridName="GridJenisseal"
               setColumnsOrder={setColumnsOrder}
               setColumnsWidth={setColumnsWidth}
@@ -2356,7 +2484,7 @@ const GridJenisseal = () => {
             setSelectedCellKey(args.column.key);
             handleCellClick({ row: args.row });
           }}
-          headerRowHeight={70}
+          headerRowHeight={HEADER_ROW_HEIGHT}
           rowHeight={ROW_HEIGHT}
           className={`${isDark ? 'rdg-dark' : 'rdg-light'} fill-grid`}
           enableVirtualization={true}
@@ -2369,9 +2497,8 @@ const GridJenisseal = () => {
         />
         <div className="flex flex-row justify-between border border-x-0 border-b-0 border-border bg-background-grid-header p-2">
           <ActionButton
-            module="Jenisseal"
+            module="JENIS-SEAL"
             onAdd={handleAdd}
-            checkedRows={checkedRows}
             onDelete={handleDelete}
             onView={handleView}
             onEdit={handleEdit}
@@ -2382,8 +2509,16 @@ const GridJenisseal = () => {
               {
                 label: 'Print',
                 icon: <FaPrint />,
+                shortcut: 'P',
                 onClick: () => handleReport(),
                 className: 'bg-cyan-500 hover:bg-cyan-700'
+              },
+              {
+                label: 'Export',
+                icon: <FaFileExport />,
+                shortcut: 'X',
+                onClick: () => handleExportExcel(),
+                className: 'bg-green-600 hover:bg-green-700'
               }
             ]}
           />
@@ -2393,9 +2528,9 @@ const GridJenisseal = () => {
               ref={contextMenuRef}
               className="bg-background-input"
               style={{
-                position: 'fixed',
-                top: contextMenu.y,
-                left: contextMenu.x,
+                position: 'fixed', // Fixed agar koordinat sesuai dengan viewport
+                top: contextMenu.y, // Pastikan contextMenu.y berasal dari event.clientY
+                left: contextMenu.x, // Pastikan contextMenu.x berasal dari event.clientX
                 boxShadow: '0px 4px 8px rgba(0, 0, 0, 0.2)',
                 padding: '8px',
                 borderRadius: '4px',
@@ -2406,8 +2541,9 @@ const GridJenisseal = () => {
                 variant="default"
                 onClick={() => {
                   resetGridConfig(
-                    String(user.id),
+                    String(user?.id),
                     'GridJenisseal',
+
                     columns,
                     setColumnsOrder,
                     setColumnsWidth

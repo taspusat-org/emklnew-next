@@ -29,12 +29,11 @@ export const useGetContainer = (
   signal?: AbortSignal
 ) => {
   return useQuery(
-    ['containers', filters],
+    ['container', filters],
     async () => await getContainerFn(filters, signal),
     {
-      // Jangan fetch saat page < 1 (mis. trik setCurrentPage(0) untuk memaksa
-      // refetch). Backend menolak page=0 (min 1) → 400. cacheTime:0 tetap
-      // menjamin refetch saat page kembali ke nilai valid.
+      // Backend menolak page < 1; cacheTime 0 tetap menjamin refetch saat page
+      // kembali ke nilai valid.
       enabled: !signal?.aborted && (filters.page ?? 1) >= 1,
       staleTime: 0,
       cacheTime: 0
@@ -42,106 +41,51 @@ export const useGetContainer = (
   );
 };
 
-export const useCreateContainer = () => {
+/** 400 berbentuk array issue -> error per field; selain itu alert. */
+const useMutationErrorHandler = () => {
   const { setError } = useFormError();
-  const queryClient = useQueryClient();
   const { alert } = useAlert();
 
-  return useMutation(storeContainerFn, {
-    onSuccess: () => {
-      void queryClient.invalidateQueries('containers');
-    },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
+  return (error: AxiosError) => {
+    const errorResponse = error.response?.data as IErrorResponse;
+    if (errorResponse === undefined) return;
 
-      if (errorResponse !== undefined) {
-        // Menangani error berdasarkan path
-        const errorFields = errorResponse.message || [];
-
-        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          // Iterasi error message dan set error di form
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
-
-            setError(path, err.message); // Update error di context
-          });
-        } else {
-          alert({
-            title: errorResponse.message ?? 'Gagal',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-        }
-      }
+    const errorFields = errorResponse.message || [];
+    if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
+      errorFields.forEach((err: { path: string[]; message: string }) => {
+        setError(err.path[0], err.message);
+      });
+    } else {
+      alert({
+        title: errorResponse.message ?? 'Gagal',
+        variant: 'danger',
+        submitText: 'OK'
+      });
     }
-  });
+  };
+};
+
+// Create & update sengaja TIDAK invalidateQueries: GridContainer memakai
+// pagedData dari respons untuk data + fokus baris. Refetch tambahan bisa tiba
+// paling akhir dan menimpa fokus.
+export const useCreateContainer = () => {
+  const onError = useMutationErrorHandler();
+  return useMutation(storeContainerFn, { onError });
+};
+
+export const useUpdateContainer = () => {
+  const onError = useMutationErrorHandler();
+  return useMutation(updateContainerFn, { onError });
 };
 
 export const useDeleteContainer = () => {
-  const { setError } = useFormError();
   const queryClient = useQueryClient();
-  const { alert } = useAlert();
+  const onError = useMutationErrorHandler();
 
   return useMutation(deleteContainerFn, {
     onSuccess: () => {
-      void queryClient.invalidateQueries('containers');
+      void queryClient.invalidateQueries('container');
     },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
-
-      if (errorResponse !== undefined) {
-        // Menangani error berdasarkan path
-        const errorFields = errorResponse.message || [];
-
-        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          // Iterasi error message dan set error di form
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
-
-            setError(path, err.message); // Update error di context
-          });
-        } else {
-          alert({
-            title: errorResponse.message ?? 'Gagal',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-        }
-      }
-    }
-  });
-};
-export const useUpdateContainer = () => {
-  const { setError } = useFormError();
-  const queryClient = useQueryClient();
-  const { alert } = useAlert();
-
-  return useMutation(updateContainerFn, {
-    onSuccess: () => {
-      void queryClient.invalidateQueries('containers');
-    },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
-
-      if (errorResponse !== undefined) {
-        // Menangani error berdasarkan path
-        const errorFields = errorResponse.message || [];
-
-        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          // Iterasi error message dan set error di form
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
-
-            setError(path, err.message); // Update error di context
-          });
-        } else {
-          alert({
-            title: errorResponse.message ?? 'Gagal',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-        }
-      }
-    }
+    onError
   });
 };

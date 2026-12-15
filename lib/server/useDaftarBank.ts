@@ -15,6 +15,10 @@ export const useGetDaftarBank = (
     filters?: {
       nama?: string;
       keterangan?: string;
+      statusaktif?: string;
+      modifiedby?: string;
+      created_at?: string;
+      updated_at?: string;
     };
     page?: number;
     sortBy?: string;
@@ -28,111 +32,60 @@ export const useGetDaftarBank = (
     ['daftarbank', filters],
     async () => await getDaftarBankFn(filters, signal),
     {
-      enabled: !signal?.aborted
+      // Backend menolak page < 1; cacheTime 0 tetap menjamin refetch saat page
+      // kembali ke nilai valid.
+      enabled: !signal?.aborted && (filters.page ?? 1) >= 1,
+      staleTime: 0,
+      cacheTime: 0
     }
   );
 };
 
-export const useCreateDaftarBank = () => {
+/** 400 berbentuk array issue -> error per field; selain itu alert. */
+const useMutationErrorHandler = () => {
   const { setError } = useFormError();
-  const queryClient = useQueryClient();
   const { alert } = useAlert();
 
-  return useMutation(storeDaftarBankFn, {
-    onSuccess: () => {
-      void queryClient.invalidateQueries('daftarbank'); //pake s karena sebagai penamaan aja, karena kita pake mutasi, jadi pas crud dan ada data berubah kita ga fetch manual, pake ini aja asal keynya sama
-      // toast({
-      //   title: 'Proses Berhasil',
-      //   description: 'Data Berhasil Ditambahkan'
-      // });
-    },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
-      if (errorResponse !== undefined) {
-        const errorFields = errorResponse.message || [];
-        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
+  return (error: AxiosError) => {
+    const errorResponse = error.response?.data as IErrorResponse;
+    if (errorResponse === undefined) return;
 
-            setError(path, err.message); // Update error di context
-          });
-        } else {
-          alert({
-            title: errorResponse.message ?? 'Gagal',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-        }
-      }
+    const errorFields = errorResponse.message || [];
+    if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
+      errorFields.forEach((err: { path: string[]; message: string }) => {
+        setError(err.path[0], err.message);
+      });
+    } else {
+      alert({
+        title: errorResponse.message ?? 'Gagal',
+        variant: 'danger',
+        submitText: 'OK'
+      });
     }
-  });
+  };
+};
+
+// Create & update sengaja TIDAK invalidateQueries: GridDaftarBank memakai
+// pagedData dari respons untuk data + fokus baris. Refetch tambahan bisa tiba
+// paling akhir dan menimpa fokus.
+export const useCreateDaftarBank = () => {
+  const onError = useMutationErrorHandler();
+  return useMutation(storeDaftarBankFn, { onError });
+};
+
+export const useUpdateDaftarBank = () => {
+  const onError = useMutationErrorHandler();
+  return useMutation(updateDaftarBankFn, { onError });
 };
 
 export const useDeleteDaftarBank = () => {
-  const { setError } = useFormError();
   const queryClient = useQueryClient();
-  const { alert } = useAlert();
+  const onError = useMutationErrorHandler();
 
   return useMutation(deleteDaftarBankFn, {
     onSuccess: () => {
       void queryClient.invalidateQueries('daftarbank');
-      // toast({
-      //   title: 'Proses Berhasil.',
-      //   description: 'Data Berhasil Dihapus.'
-      // });
     },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
-      if (errorResponse !== undefined) {
-        const errorFields = errorResponse.message || [];
-        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
-
-            setError(path, err.message); // Update error di context
-          });
-        } else {
-          alert({
-            title: errorResponse.message ?? 'Gagal',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-        }
-      }
-    }
-  });
-};
-export const useUpdateDaftarBank = () => {
-  const { setError } = useFormError();
-  const queryClient = useQueryClient();
-  const { alert } = useAlert();
-
-  return useMutation(updateDaftarBankFn, {
-    onSuccess: () => {
-      void queryClient.invalidateQueries('daftarbank');
-      // toast({
-      //   title: 'Proses Berhasil.',
-      //   description: 'Data Berhasil Diubah.'
-      // });
-    },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
-      if (errorResponse !== undefined) {
-        const errorFields = errorResponse.message || [];
-        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
-
-            setError(path, err.message); // Update error di context
-          });
-        } else {
-          alert({
-            title: errorResponse.message ?? 'Gagal',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-        }
-      }
-    }
+    onError
   });
 };

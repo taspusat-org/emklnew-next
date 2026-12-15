@@ -1,15 +1,26 @@
-import { REQUIRED_FIELD } from '@/constants/validation';
 import { z } from 'zod';
 import { dynamicRequiredMessage } from '../utils';
 
+// Aturan sama dengan DTO backend: backend tidak mentransformasi isian, jadi
+// trim & max dijaga di kedua sisi.
 export const daftarbankSchema = z.object({
+  // id & statusaktif menyimpan id (varchar UUID), bukan angka.
   id: z.string().nullable().optional(),
-  nama: z.string().nonempty({ message: dynamicRequiredMessage('NAMA') }), // Nama wajib diisi
+  nama: z
+    .string()
+    .trim()
+    .nonempty({ message: dynamicRequiredMessage('NAMA') })
+    .max(100, { message: 'NAMA MAKSIMAL 100 KARAKTER' }),
   keterangan: z
     .string()
     .trim()
     .nonempty({ message: dynamicRequiredMessage('KETERANGAN') }),
-  statusaktif: z.string().min(1, `${REQUIRED_FIELD}`), // Status aktif wajib diisi
-  statusaktif_text: z.string().nullable().optional() // Email wajib diisi
+
+  statusaktif: z
+    .string()
+    .min(1, { message: dynamicRequiredMessage('STATUS AKTIF') }),
+
+  statusaktif_text: z.string().nullable().optional()
 });
+
 export type DaftarBankInput = z.infer<typeof daftarbankSchema>;

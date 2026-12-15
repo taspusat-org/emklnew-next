@@ -585,6 +585,7 @@ export const HeaderPdfViewer = (
                   <GoToPreviousPage>
                     {(props) => (
                       <button
+                        type="button"
                         onClick={props.onClick}
                         disabled={props.isDisabled}
                         aria-label="Previous page"
@@ -602,6 +603,7 @@ export const HeaderPdfViewer = (
                   <GoToNextPage>
                     {(props) => (
                       <button
+                        type="button"
                         onClick={props.onClick}
                         disabled={props.isDisabled}
                         aria-label="Next page"
@@ -632,6 +634,7 @@ export const HeaderPdfViewer = (
                 <DefaultZoomOut>
                   {(props) => (
                     <button
+                      type="button"
                       onClick={props.onClick}
                       aria-label="Zoom out"
                       className="flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-gray-200 sm:h-7 sm:w-7"
@@ -648,6 +651,7 @@ export const HeaderPdfViewer = (
                 <DefaultZoomIn>
                   {(props) => (
                     <button
+                      type="button"
                       onClick={props.onClick}
                       aria-label="Zoom in"
                       className="flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-gray-200 sm:h-7 sm:w-7"

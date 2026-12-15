@@ -2,7 +2,7 @@ import { REQUIRED_FIELD } from '@/constants/validation';
 import { z } from 'zod';
 import { dynamicRequiredMessage } from '../utils';
 
-export const kapalSchema = z.object({
+export const KapalSchema = z.object({
   id: z.string().nullable().optional(),
   nama: z.string().nonempty({ message: dynamicRequiredMessage('NAMA') }),
 
@@ -13,14 +13,12 @@ export const kapalSchema = z.object({
   statusaktif: z
     .string()
     .min(1, { message: dynamicRequiredMessage('STATUSAKTIF') }),
-
-  statusaktif_nama: z.string().nullable().optional(),
+  text: z.string().nullable().optional(),
 
   pelayaran_id: z
     .string()
     .min(1, { message: dynamicRequiredMessage('PELAYARAN') }),
-
-  pelayaran: z.string().nullable().optional()
+  pelayaran_nama: z.string().nullable().optional()
 });
 
-export type KapalInput = z.infer<typeof kapalSchema>;
+export type KapalInput = z.infer<typeof KapalSchema>;

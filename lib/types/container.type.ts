@@ -7,8 +7,7 @@ export interface IContainer {
 
   statusaktif: string; // id parameter status aktif (varchar UUID), bukan angka
   statusaktif_text: string;
-  text?: string; // teks status aktif (par.text)
-  memo?: string; // memo status aktif (JSON) — dipakai render badge di grid
+  statusaktif_memo?: string | null; // JSON: { MEMO, SINGKATAN, WARNA, WARNATULISAN }
 
   modifiedby?: string;
   created_at: string;
