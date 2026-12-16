@@ -30,7 +30,7 @@ const Page = () => {
     const fetchData = async () => {
       try {
         // Fetching field length data
-        const fieldLengthResult = await fieldLength('menus');
+        const fieldLengthResult = await fieldLength('penerimaanemklheader');
 
         // Fetching data for BANK, ALAT BAYAR, and RELASI
         const [dataBank, dataAlatBayar, dataRelasi] =

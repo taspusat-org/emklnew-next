@@ -14,6 +14,7 @@ import {
 } from '@/lib/store/loadingSlice/loadingSlice';
 import { useDispatch } from 'react-redux';
 import { extractPaperSizeFromPDF } from '@/lib/utils/paperSizeUtils';
+import { getPrintModalRoot } from '@/lib/utils/printModalRoot';
 
 const PRINTER_API_BASE = 'http://localhost:3004';
 
@@ -571,23 +572,7 @@ const CustomPrintModal: React.FC<CustomPrintModalProps> = ({
 
   if (!mounted || typeof window === 'undefined') return null;
 
-  let portalRoot = document.getElementById('print-modal-root');
-  if (!portalRoot) {
-    portalRoot = document.createElement('div');
-    portalRoot.id = 'print-modal-root';
-    Object.assign(portalRoot.style, {
-      position: 'fixed',
-      top: '0',
-      left: '0',
-      right: '0',
-      bottom: '0',
-      pointerEvents: 'none',
-      zIndex: '2147483647'
-    });
-    document.body.appendChild(portalRoot);
-  }
-
-  return createPortal(modalContent, portalRoot);
+  return createPortal(modalContent, getPrintModalRoot());
 };
 
 export default CustomPrintModal;

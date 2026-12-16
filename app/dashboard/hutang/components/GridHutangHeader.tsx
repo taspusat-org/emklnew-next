@@ -91,7 +91,11 @@ import { checkValidationKasGantungFn } from '@/lib/apis/kasgantungheader.api';
 import { formatCurrency, formatDateToDDMMYYYY } from '@/lib/utils';
 import { useFormError } from '@/lib/hooks/formErrorContext';
 import FilterOptions from '@/components/custom-ui/FilterOptions';
-import { getHutangHeaderFn } from '@/lib/apis/hutang.api';
+import {
+  getHutangDetailFn,
+  getHutangHeaderByIdFn,
+  getHutangHeaderFn
+} from '@/lib/apis/hutang.api';
 import {
   generateHutangExportFn,
   generateHutangReportFn
@@ -138,6 +142,7 @@ const GridHutangHeader = () => {
   const dispatch = useDispatch();
   const searchParams = useSearchParams();
   const { generateReport, generateExport } = useReportPdfContext();
+
   const { data: session, status } = useSession();
 
   const [totalPages, setTotalPages] = useState(1);
@@ -2096,10 +2101,11 @@ const GridHutangHeader = () => {
     setPopOver(true);
   };
 
-  // Cetak bukti dijalankan di BACKEND (background job + socket). Frontend
-  // hanya mengirim id baris yang dicentang plus nama template .mrt-nya;
-  // pengambilan header + rincian, hitung terbilang, dan render Stimulsoft
-  // semuanya di sana. Progres muncul di toast, PDF-nya dibuka di modal viewer.
+  // Cetak bukti dijalankan di BACKEND (background job + socket), sama seperti
+  // modul report lain. Text mode ikut di job yang sama tanpa disebut di sini:
+  // backend menurunkan LaporanHutangTEXT.mrt dari nama template grafisnya, dan
+  // kalau file itu ada di folder `reports` backend, viewer otomatis
+  // menampilkan tab Text Mode.
   const handleReport = async () => {
     if (checkedRows.size === 0) {
       alert({
@@ -2107,7 +2113,7 @@ const GridHutangHeader = () => {
         variant: 'danger',
         submitText: 'OK'
       });
-      return; // Stop execution if no rows are selected
+      return;
     }
     if (checkedRows.size > 1) {
       alert({
@@ -2115,7 +2121,7 @@ const GridHutangHeader = () => {
         variant: 'danger',
         submitText: 'OK'
       });
-      return; // Stop execution if no rows are selected
+      return;
     }
     const rowId = Array.from(checkedRows)[0];
 

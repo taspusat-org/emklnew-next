@@ -548,10 +548,14 @@ const FormJurnalUmum = ({
     );
   }
 
+  // Setelah SAVE & ADD baris terpilih grid berganti; di mode add itu tidak
+  // boleh mengosongkan detail yang sedang diketik.
+  const detailData = mode === 'add' ? undefined : allData;
+  const detailHeaderId = mode === 'add' ? undefined : headerData?.id;
   useEffect(() => {
-    if (allData || popOver) {
-      if (allData && (allData.data?.length ?? 0) > 0 && mode !== 'add') {
-        const formattedRows = allData.data.map((item: any) => ({
+    if (detailData || popOver) {
+      if (detailData && (detailData.data?.length ?? 0) > 0) {
+        const formattedRows = detailData.data.map((item: any) => ({
           id: item.id,
           coa: item.coa ?? '',
           coa_nama: item.coa_nama ?? '',
@@ -583,7 +587,7 @@ const FormJurnalUmum = ({
         ]);
       }
     }
-  }, [allData, headerData?.id, popOver, mode]);
+  }, [detailData, detailHeaderId, popOver, mode]);
   useEffect(() => {
     if (rows) {
       // Filter out the `isNew` field and any object with `id: "add_row"`
@@ -764,11 +768,13 @@ const FormJurnalUmum = ({
           onSave={() => {
             forms.handleSubmit((values: any) => onSubmit(values, false))();
           }}
+          onSaveAndAdd={() => {
+            forms.handleSubmit((values: any) => onSubmit(values, true))();
+          }}
           onCancel={handleClose}
           isLoadingCreate={isLoadingCreate}
           isLoadingUpdate={isLoadingUpdate}
           isLoadingDelete={isLoadingDelete}
-          hideSaveAndAdd
         />
       </DialogContent>
     </Dialog>

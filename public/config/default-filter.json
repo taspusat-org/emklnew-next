@@ -13,5 +13,11 @@
   },
   "estimasi-biaya-header": {
     "statusppn": ""
+  },
+  "trado": {
+    "statusaktif": "AKTIF"
+  },
+  "jenis-proses-fee": {
+    "statusaktif": "AKTIF"
   }
 }

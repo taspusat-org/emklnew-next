@@ -3,6 +3,9 @@ import React, { useEffect, useState } from 'react';
 type CurrencyInputProps = {
   value?: string;
   onValueChange?: (val: string) => void;
+  // Dipakai grid yang mengedit sel di tempat: pemanggil perlu tahu kapan
+  // fokus lepas supaya bisa menutup mode edit barisnya.
+  onBlur?: () => void;
   icon?: React.ReactNode;
   className?: string;
   autoFocus?: boolean;
@@ -15,6 +18,7 @@ type CurrencyInputProps = {
 const InputCurrency: React.FC<CurrencyInputProps> = ({
   value = '',
   onValueChange,
+  onBlur,
   icon,
   className = '',
   autoFocus = false,
@@ -89,6 +93,7 @@ const InputCurrency: React.FC<CurrencyInputProps> = ({
       setInputValue(formatted);
       onValueChange?.(formatted);
     }
+    onBlur?.();
   };
 
   const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {

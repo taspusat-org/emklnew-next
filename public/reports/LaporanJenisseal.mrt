@@ -1,12 +1,12 @@
 {
   "ReportVersion": "2024.3.6",
-  "ReportGuid": "362f7145bd5d62a7ee5a6f676bb39b0b",
+  "ReportGuid": "330a46d6de66b5abdc67e9bdda5feb31",
   "ReportName": "Report",
   "ReportAlias": "Report",
-  "ReportFile": "LaporanJenisorderan.mrt",
+  "ReportFile": "/reports/LaporanJenisseal.mrt",
   "ReportDescription": "14-10-2019",
   "ReportCreated": "/Date(0+0700)/",
-  "ReportChanged": "/Date(1767343001000+0700)/",
+  "ReportChanged": "/Date(1795488843000+0700)/",
   "EngineVersion": "EngineV2",
   "CalculationMode": "Interpretation",
   "ReportUnit": "Millimeters",
@@ -47,72 +47,66 @@
             "Type": "System.String"
           },
           "3": {
-            "Name": "statusformat",
-            "NameInSource": "statusformat",
-            "Alias": "statusformat",
-            "Type": "System.String"
-          },
-          "4": {
             "Name": "statusaktif",
             "NameInSource": "statusaktif",
             "Alias": "statusaktif",
             "Type": "System.String"
           },
-          "5": {
-            "Name": "modifiedby",
-            "NameInSource": "modifiedby",
-            "Alias": "modifiedby",
-            "Type": "System.String"
-          },
-          "6": {
-            "Name": "created_at",
-            "NameInSource": "created_at",
-            "Alias": "created_at",
-            "Type": "System.String"
-          },
-          "7": {
-            "Name": "updated_at",
-            "NameInSource": "updated_at",
-            "Alias": "updated_at",
-            "Type": "System.String"
-          },
-          "8": {
-            "Name": "memo",
-            "NameInSource": "memo",
-            "Alias": "memo",
-            "Type": "System.String"
-          },
-          "9": {
+          "4": {
             "Name": "text",
             "NameInSource": "text",
             "Alias": "text",
             "Type": "System.String"
           },
-          "10": {
-            "Name": "format_nama",
-            "NameInSource": "format_nama",
-            "Alias": "format_nama",
+          "5": {
+            "Name": "memo",
+            "NameInSource": "memo",
+            "Alias": "memo",
             "Type": "System.String"
           },
-          "11": {
+          "6": {
+            "Name": "info",
+            "NameInSource": "info",
+            "Alias": "info",
+            "Type": "System.String"
+          },
+          "7": {
+            "Name": "modifiedby",
+            "NameInSource": "modifiedby",
+            "Alias": "modifiedby",
+            "Type": "System.String"
+          },
+          "8": {
+            "Name": "created_at",
+            "NameInSource": "created_at",
+            "Alias": "created_at",
+            "Type": "System.String"
+          },
+          "9": {
+            "Name": "updated_at",
+            "NameInSource": "updated_at",
+            "Alias": "updated_at",
+            "Type": "System.String"
+          },
+          "10": {
             "Name": "judullaporan",
             "NameInSource": "judullaporan",
             "Alias": "judullaporan",
             "Type": "System.String"
           },
-          "12": {
+          "11": {
             "Name": "usercetak",
             "NameInSource": "usercetak",
             "Alias": "usercetak",
             "Type": "System.String"
           },
-          "13": {
+          "12": {
             "Name": "tglcetak",
             "NameInSource": "tglcetak",
             "Alias": "tglcetak",
             "Type": "System.String"
           },
-          "14": {
+          "13": {
             "Name": "judul",
             "NameInSource": "judul",
             "Alias": "judul",
@@ -169,7 +163,7 @@
           "Ident": "StiPageFooterBand",
           "Name": "PageFooterBand1",
           "CanGrow": true,
-          "ClientRectangle": "0,283.9,202.1,5",
+          "ClientRectangle": "0,266.4,207.9,5",
           "ComponentPlacement": "pf.Page1",
           "Interaction": {
             "Ident": "StiInteraction"
@@ -224,7 +218,7 @@
           "Name": "HeaderBand1",
           "Guid": "dc01f612559e136b62d87cf4817ec9ff",
           "CanGrow": true,
-          "ClientRectangle": "0,4,202.1,37",
+          "ClientRectangle": "0,4,207.9,37",
           "ComponentPlacement": "h.ap.Page1",
           "Interaction": {
             "Ident": "StiInteraction"
@@ -362,7 +356,7 @@
               "Ident": "StiText",
               "Name": "Text3",
               "Guid": "0266613da3588a576ae53ca914e5b39e",
-              "ClientRectangle": "152,29.5,56,8",
+              "ClientRectangle": "152,29.5,50,8",
               "ComponentPlacement": "h.ap.HeaderBand1",
               "Interaction": {
                 "Ident": "StiInteraction"
@@ -557,7 +551,7 @@
           "Ident": "StiDataBand",
           "Name": "DataBand1",
           "CanGrow": true,
-          "ClientRectangle": "0,49,202.1,10",
+          "ClientRectangle": "0,49,207.9,10",
           "ComponentPlacement": "d.Page1",
           "Expressions": {
             "0": {
@@ -940,7 +934,7 @@
         }
       },
       "PageWidth": 215.9,
-"PageHeight": 279.4,
+      "PageHeight": 279.4,
       "Watermark": {
         "TextBrush": "solid:50,0,0,0"
       },

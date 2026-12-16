@@ -5,10 +5,9 @@ export interface IJenisseal {
   nama: string;
   keterangan: string;
 
-  statusaktif: string; // id parameter status aktif (varchar UUID), bukan angka
-  statusaktif_text: string;
-  text?: string; // teks status aktif (par.text)
-  memo?: string; // memo status aktif (JSON) — dipakai render badge di grid
+  statusaktif: string;
+  text?: string;
+  memo?: string;
 
   modifiedby?: string;
   created_at: string;
@@ -19,3 +18,12 @@ export interface IAllJenisseal {
   type: string;
   pagination: IMeta;
 }
+export const filterJenisseal = {
+  nama: '',
+  keterangan: '',
+  statusaktif: '',
+  text: '',
+  modifiedby: '',
+  created_at: '',
+  updated_at: ''
+};

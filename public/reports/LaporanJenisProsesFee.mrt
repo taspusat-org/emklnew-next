@@ -647,7 +647,7 @@
               },
               "MaxNumberOfLines": 6,
               "Text": {
-                "Value": "{data.statusaktif_nama}"
+                "Value": "{data.text}"
               },
               "VertAlignment": "Center",
               "Font": "Tahoma;;;",

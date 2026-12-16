@@ -11,20 +11,16 @@ import { useAlert } from '../store/client/useAlert';
 import { useFormError } from '../hooks/formErrorContext';
 import { setClearLookup } from '../store/lookupSlice/lookupSlice';
 import { useDispatch } from 'react-redux';
+import { filterKapal } from '../types/kapal.type';
 
 export const useGetKapal = (
   filters: {
-    filters?: {
-      nama?: string;
-      keterangan?: string;
-      pelayaran?: string;
-      text?: string;
-    };
+    filters?: Partial<typeof filterKapal>;
     page?: number;
     sortBy?: string;
     sortDirection?: string;
     limit?: number;
-    search?: string; // Kata kunci pencarian
+    search?: string;
   } = {},
   signal?: AbortSignal
 ) => {
@@ -32,33 +28,62 @@ export const useGetKapal = (
     ['kapal', filters],
     async () => await getKapalFn(filters, signal),
     {
-      enabled: !signal?.aborted
+      enabled: !signal?.aborted && (filters.page ?? 1) >= 1,
+      staleTime: 0,
+      cacheTime: 0
     }
   );
 };
 
 export const useCreateKapal = () => {
   const { setError } = useFormError();
-  const queryClient = useQueryClient();
   const { alert } = useAlert();
-  const dispatch = useDispatch();
+
   return useMutation(storeKapalFn, {
-    onSuccess: () => {
-      void queryClient.invalidateQueries('kapal');
-    },
     onError: (error: AxiosError) => {
       const errorResponse = error.response?.data as IErrorResponse;
 
       if (errorResponse !== undefined) {
-        // Menangani error berdasarkan path
         const errorFields = errorResponse.message || [];
 
         if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          // Iterasi error message dan set error di form
           errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
+            const path = err.path[0];
+            setError(path, err.message);
+          });
+        } else {
+          alert({
+            title: errorResponse.message ?? 'Gagal',
+            variant: 'danger',
+            submitText: 'OK'
+          });
+        }
+      }
+    }
+  });
+};
 
-            setError(path, err.message); // Update error di context
+export const useUpdateKapal = () => {
+  const { setError } = useFormError();
+  const { alert } = useAlert();
+
+  return useMutation(updateKapalFn, {
+    onError: (error: AxiosError) => {
+      const errorResponse = error.response?.data as IErrorResponse;
+
+      if (errorResponse !== undefined) {
+        const errorFields = errorResponse.message || [];
+
+        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
+          errorFields?.forEach((err: { path: string[]; message: string }) => {
+            const path = err.path[0];
+            setError(path, err.message);
+          });
+        } else {
+          alert({
+            title: errorResponse.message ?? 'Gagal',
+            variant: 'danger',
+            submitText: 'OK'
           });
         }
       }
@@ -67,8 +92,9 @@ export const useCreateKapal = () => {
 };
 
 export const useDeleteKapal = () => {
-  const queryClient = useQueryClient();
   const { setError } = useFormError();
+  const queryClient = useQueryClient();
+  const { alert } = useAlert();
 
   return useMutation(deleteKapalFn, {
     onSuccess: () => {
@@ -78,42 +104,18 @@ export const useDeleteKapal = () => {
       const errorResponse = error.response?.data as IErrorResponse;
 
       if (errorResponse !== undefined) {
-        // Menangani error berdasarkan path
         const errorFields = errorResponse.message || [];
 
         if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          // Iterasi error message dan set error di form
           errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
-
-            setError(path, err.message); // Update error di context
+            const path = err.path[0];
+            setError(path, err.message);
           });
-        }
-      }
-    }
-  });
-};
-export const useUpdateKapal = () => {
-  const { setError } = useFormError();
-  const queryClient = useQueryClient();
-
-  return useMutation(updateKapalFn, {
-    onSuccess: () => {
-      void queryClient.invalidateQueries('kapal');
-    },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
-
-      if (errorResponse !== undefined) {
-        // Menangani error berdasarkan path
-        const errorFields = errorResponse.message || [];
-
-        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          // Iterasi error message dan set error di form
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
-
-            setError(path, err.message); // Update error di context
+        } else {
+          alert({
+            title: errorResponse.message ?? 'Gagal',
+            variant: 'danger',
+            submitText: 'OK'
           });
         }
       }

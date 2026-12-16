@@ -2224,10 +2224,21 @@ const GridDaftarbl = () => {
   // 3. Row Combiner (Mapping cache to rows state)
   // 3. Row Combiner (Mapping cache to rows state)
   useEffect(() => {
+    // Dedupe per id: setelah sebuah baris dihapus, halaman di server
+    // bergeser satu baris, sedangkan cache window masih memegang susunan
+    // lama — baris yang sama bisa muncul di dua halaman cache sekaligus dan
+    // react-data-grid melapor "two children with the same key".
     const combinedRows: IDaftarbl[] = [];
+    const idTerpakai = new Set<string>();
     visiblePages?.forEach((page) => {
       const pageData = pageDataCache.get(page);
-      if (pageData) combinedRows.push(...pageData);
+      if (!pageData) return;
+      pageData.forEach((row) => {
+        const id = String(row.id);
+        if (idTerpakai.has(id)) return;
+        idTerpakai.add(id);
+        combinedRows.push(row);
+      });
     });
 
     if (combinedRows.length > 0) {

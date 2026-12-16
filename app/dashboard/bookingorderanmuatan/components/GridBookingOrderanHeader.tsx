@@ -11,13 +11,13 @@ import { useQueryClient } from 'react-query';
 import { Input } from '@/components/ui/input';
 import { RootState } from '@/lib/store/store';
 import { Button } from '@/components/ui/button';
-import { api2 } from '@/lib/utils/AxiosInstance';
 import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
 import {
   generateBookingOrderanExportFn,
   generateBookingOrderanReportFn
 } from '@/lib/apis/report.api';
 import { Checkbox } from '@/components/ui/checkbox';
+import { NOMOR_CELL_BOX } from '@/constants/constant';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAlert } from '@/lib/store/client/useAlert';
 import { useSelector, useDispatch } from 'react-redux';
@@ -62,12 +62,6 @@ import {
   JENISORDERMUATAN,
   JENISORDERMUATANNAMA
 } from '@/constants/bookingorderan';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger
-} from '@/components/ui/tooltip';
 import {
   cancelPreviousRequest,
   formatCurrency,
@@ -235,9 +229,6 @@ const GridBookingMuatan = () => {
   const jumpToFirstRef = useRef(false);
   const pendingSelectIdxRef = useRef<number>(1);
   const selectedRowRef = useRef<number>(0);
-  // Menahan data-effect memproses hasil refetch pasca-mutasi sampai window
-  // settle, supaya fokus by-id tidak tertimpa (pola sama dengan panjar/SI).
-  const suppressRefetchRef = useRef(false);
   const lastDispatchedId = useRef<string | null>(null);
   const pendingInitialFocusRef = useRef(true);
   const headerClearedRef = useRef(false);
@@ -332,19 +323,6 @@ const GridBookingMuatan = () => {
       nobukti: ''
     }
   });
-
-  console.log(
-    'selectedJenisOrderan',
-    selectedJenisOrderan,
-    selectedDate,
-    selectedDate2,
-    'selectedJenisOrderanNama',
-    selectedJenisOrderanNama,
-    'filters',
-    filters,
-    'forms.getValues()',
-    forms.getValues()
-  );
 
   const formsJobParty = useForm<jobPartyHeaderInput>({
     resolver: zodResolver(jobPartyHeaderSchema),
@@ -542,10 +520,18 @@ const GridBookingMuatan = () => {
       setCurrentPage(1);
       setFilters((prev) => ({
         ...prev,
-        filters: filterBookingOrderanMuatan, // Gunakan filter yang relevan
-        tglDari: selectedDate,
-        tglSampai: selectedDate2,
-        jenisOrderan: String(selectedJenisOrderan),
+        // Filter per-kolom direset, TAPI periode & jenis orderan dipertahankan.
+        // Keduanya tinggal DI DALAM `filters` dan hanya di-commit lewat RELOAD;
+        // template polos tidak memuatnya, jadi menimpa langsung membuat server
+        // kehilangan periode — setelah search dikosongkan grid menampilkan
+        // SEMUA baris. Menaruhnya di level atas tidak menolong: yang dikirim
+        // ke backend cuma isi `filters`.
+        filters: {
+          ...filterBookingOrderanMuatan,
+          tglDari: prev.filters.tglDari,
+          tglSampai: prev.filters.tglSampai,
+          jenisOrderan: prev.filters.jenisOrderan
+        },
         search: searchValue,
         page: 1
       }));
@@ -564,6 +550,7 @@ const GridBookingMuatan = () => {
       setSelectedRow(0);
       setCurrentPage(1);
       setRows([]);
+      resetBufferingCache();
     }, 300); // Mengatur debounce hanya untuk update filter
   };
 
@@ -580,6 +567,7 @@ const GridBookingMuatan = () => {
     setIsAllSelected(false);
     setRows([]);
     setCurrentPage(1);
+    resetBufferingCache();
   }, []);
 
   const handleClearInput = () => {
@@ -592,6 +580,12 @@ const GridBookingMuatan = () => {
       page: 1
     }));
     setInputValue('');
+    // Tanpa tiga baris ini halaman 2-5 di cache masih berisi hasil search lama
+    // sementara total baris sudah kembali penuh: scrollbar jadi panjang dan
+    // isinya melompat. Pola dari GridBlHeader.
+    setCurrentPage(1);
+    setRows([]);
+    resetBufferingCache();
   };
 
   const handleSort = (column: string) => {
@@ -734,80 +728,93 @@ const GridBookingMuatan = () => {
     onGoToLastPage: handleGoToLastPage
   });
 
+  // Tombol silang di header kolom NO: kosongkan SEMUA filter kolom + search
+  // global DAN kembalikan grid ke keadaan awal load. Wajib ikut
+  // resetBufferingCache/setRows/setCurrentPage: kalau hanya setFilters,
+  // halaman 2-5 di cache masih berisi data hasil filter lama sementara
+  // tampilan filter sudah kembali kosong.
+  const handleClearAllFilters = () => {
+    cancelPreviousRequest(abortControllerRef);
+    pendingSelectIdxRef.current = 1;
+    setFilters((prev) => ({
+      ...prev,
+      search: '',
+      page: 1,
+      filters: {
+        ...filterBookingOrderanMuatan,
+        tglDari: prev.filters.tglDari,
+        tglSampai: prev.filters.tglSampai,
+        jenisOrderan: prev.filters.jenisOrderan
+      }
+    }));
+    setInputValue('');
+    setCheckedRows(new Set());
+    setIsAllSelected(false);
+    setRows([]);
+    setCurrentPage(1);
+    setSelectedRow(0);
+    selectedRowRef.current = 0;
+    resetBufferingCache();
+  };
+
   const columns = useMemo((): Column<BookingOrderanMuatan>[] => {
     return [
       {
         key: 'nomor',
         name: 'NO',
-        width: 50,
+        width: 40,
         headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full flex-col items-center gap-1">
-            <div className="headers-cell h-[50%] items-center justify-center text-center">
-              <p className="text-sm font-normal">No.</p>
+        renderHeaderCell: () => (
+          // gap-1 WAJIB sama dengan kolom lain: dua anak h-[50%] + gap 4px
+          // melebihi tinggi container, keduanya menyusut 2px, dan garis bawah
+          // baris judul berhenti di H/2-2.
+          <div className="flex h-full w-full flex-col gap-1">
+            <div className="headers-cell h-[50%] w-full">
+              <p className="w-full text-center text-sm font-normal">No.</p>
             </div>
 
-            <div
-              className="flex h-[50%] w-full cursor-pointer items-center justify-center"
-              onClick={() => {
-                setFilters({
-                  ...filters,
-                  search: '',
-                  filters: filterBookingOrderanMuatan
-                }),
-                  setInputValue('');
-                setTimeout(() => {
-                  gridRef?.current?.selectCell({ rowIdx: 0, idx: 1 });
-                }, 0);
-              }}
-            >
-              <FaTimes className="bg-red-500 text-white" />
+            <div className={`h-[50%] w-[calc(100%+2px)] ${NOMOR_CELL_BOX}`}>
+              <div className="flex justify-center">
+                <Checkbox
+                  checked={isAllSelected}
+                  onCheckedChange={() => handleSelectAll()}
+                  id="header-checkbox"
+                />
+              </div>
+              <div
+                className="flex cursor-pointer items-center justify-center"
+                onClick={() => handleClearAllFilters()}
+              >
+                <FaTimes className="bg-red-500 text-white" />
+              </div>
             </div>
           </div>
         ),
         renderCell: (props: any) => {
-          // Nomor ABSOLUT lintas window, bukan index di dalam `rows`: window
-          // hanya memuat 5 halaman, jadi index lokal akan mengulang dari 1
-          // setiap kali window bergeser.
-          const localIndex = rows.findIndex((row) => row.id === props.row.id);
+          // Nomor ABSOLUT, bukan index dalam window.
+          const rowId = props.row.id;
+          const localIndex = rows.findIndex((row) => row.id === rowId);
           const absoluteNumber =
             localIndex === -1
               ? '—'
               : (currentMinPage - 1) * filters.limit + localIndex + 1;
           return (
-            <div className="flex h-full w-full cursor-pointer items-center justify-center text-sm">
-              {absoluteNumber}
+            <div
+              className={`-ml-[5px] h-full w-[calc(100%+9px)] cursor-pointer ${NOMOR_CELL_BOX}`}
+            >
+              <div className="flex justify-center">
+                <Checkbox
+                  checked={checkedRows.has(rowId)}
+                  onCheckedChange={() => handleRowSelect(rowId)}
+                  id={`row-checkbox-${rowId}`}
+                />
+              </div>
+              <div className="flex justify-center text-sm">
+                {absoluteNumber}
+              </div>
             </div>
           );
         }
-      },
-      {
-        key: 'select',
-        name: '',
-        width: 50,
-        headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-            <div className="headers-cell h-[50%]"></div>
-            <div className="flex h-[50%] w-full items-center justify-center">
-              <Checkbox
-                checked={isAllSelected}
-                onCheckedChange={() => handleSelectAll()}
-                id="header-checkbox"
-                className="mb-2"
-              />
-            </div>
-          </div>
-        ),
-        renderCell: ({ row }: { row: BookingOrderanMuatan }) => (
-          <div className="flex h-full items-center justify-center">
-            <Checkbox
-              checked={checkedRows.has(row.id)}
-              onCheckedChange={() => handleRowSelect(row.id)}
-              id={`row-checkbox-${row.id}`}
-            />
-          </div>
-        )
       },
       {
         key: 'nobukti',
@@ -817,7 +824,10 @@ const GridBookingMuatan = () => {
         width: 300,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="NO BUKTI"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%] px-8"
               onClick={() => handleSort('nobukti')}
@@ -887,21 +897,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.nobukti || '';
           const cellValue = props.row.nobukti || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -913,7 +914,10 @@ const GridBookingMuatan = () => {
         width: 300,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="ORDERAN NO BUKTI"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%] px-8"
               onClick={() => handleSort('orderan_nobukti')}
@@ -975,26 +979,17 @@ const GridBookingMuatan = () => {
           //   </div>
           // );
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {/* {highlightText(cellValue, filters.search, columnFilter)} */}
-                    <JsxParser
-                      components={{ HighlightWrapper }}
-                      jsx={props.row.link}
-                      renderInWrapper={false}
-                    />
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {/* {highlightText(cellValue, filters.search, columnFilter)} */}
+              <JsxParser
+                components={{ HighlightWrapper }}
+                jsx={props.row.link}
+                renderInWrapper={false}
+              />
+            </div>
           );
         }
       },
@@ -1006,7 +1001,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="TGL BUKTI"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('tglbukti')}
@@ -1051,21 +1049,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.tglbukti || '';
           const cellValue = props.row.tglbukti || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1077,7 +1066,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="JENIS ORDER"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('jenisorder_text')}
@@ -1126,21 +1118,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.jenisorder_text || '';
           const cellValue = props.row.jenisorder_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1152,7 +1135,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="CONTAINER"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('container_text')}
@@ -1201,21 +1187,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.container_text || '';
           const cellValue = props.row.container_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1227,7 +1204,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="SHIPPER"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('shipper_text')}
@@ -1276,21 +1256,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.shipper_text || '';
           const cellValue = props.row.shipper_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1302,7 +1273,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="TUJUAN KAPAL"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('tujuankapal_text')}
@@ -1351,21 +1325,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.tujuankapal_text || '';
           const cellValue = props.row.tujuankapal_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1377,7 +1342,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="MARKETING"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('marketing_text')}
@@ -1426,21 +1394,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.marketing_text || '';
           const cellValue = props.row.marketing_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1452,7 +1411,10 @@ const GridBookingMuatan = () => {
         width: 300,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="KETERANGAN"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%] px-8"
               onClick={() => handleSort('keterangan')}
@@ -1498,21 +1460,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.keterangan || '';
           const cellValue = props.row.keterangan || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1524,7 +1477,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="SCHEDULE"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('schedule_text')}
@@ -1573,21 +1529,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.schedule_text || '';
           const cellValue = props.row.schedule_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1599,7 +1546,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="PELAYARAN CONTAINER"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('pelayarancontainer_text')}
@@ -1648,21 +1598,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.pelayarancontainer_text || '';
           const cellValue = props.row.pelayarancontainer_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1674,7 +1615,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="JENIS MUATAN"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('jenismuatan_text')}
@@ -1723,21 +1667,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.jenismuatan_text || '';
           const cellValue = props.row.jenismuatan_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1749,7 +1684,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="SANDAR KAPAL"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('sandarkapal_text')}
@@ -1798,21 +1736,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.sandarkapal_text || '';
           const cellValue = props.row.sandarkapal_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1824,7 +1753,10 @@ const GridBookingMuatan = () => {
         width: 300,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="NO POLISI"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%] px-8"
               onClick={() => handleSort('nopolisi')}
@@ -1868,21 +1800,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.nopolisi || '';
           const cellValue = props.row.nopolisi || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1894,7 +1817,10 @@ const GridBookingMuatan = () => {
         width: 300,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="NO SP"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%] px-8"
               onClick={() => handleSort('nosp')}
@@ -1938,21 +1864,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.nosp || '';
           const cellValue = props.row.nosp || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -1964,7 +1881,10 @@ const GridBookingMuatan = () => {
         width: 300,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="NO CONTAINER"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%] px-8"
               onClick={() => handleSort('nocontainer')}
@@ -2010,21 +1930,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.nocontainer || '';
           const cellValue = props.row.nocontainer || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -2036,7 +1947,10 @@ const GridBookingMuatan = () => {
         width: 300,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="NO SEAL"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%] px-8"
               onClick={() => handleSort('noseal')}
@@ -2080,21 +1994,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.noseal || '';
           const cellValue = props.row.noseal || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -2106,7 +2011,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="LOKASI STUFFING"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('lokasistuffing_text')}
@@ -2155,21 +2063,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.lokasistuffing_text || '';
           const cellValue = props.row.lokasistuffing_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -2181,7 +2080,10 @@ const GridBookingMuatan = () => {
         width: 300,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="NOMINAL STUFFING"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%] px-8"
               onClick={() => handleSort('nominalstuffing')}
@@ -2233,21 +2135,12 @@ const GridBookingMuatan = () => {
               ? formatCurrency(props.row.nominalstuffing)
               : '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -2259,7 +2152,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="EMKL LAIN"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('emkllain_text')}
@@ -2308,21 +2204,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.emkllain_text || '';
           const cellValue = props.row.emkllain_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -2334,7 +2221,10 @@ const GridBookingMuatan = () => {
         width: 300,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="ASAL MUATAN"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%] px-8"
               onClick={() => handleSort('asalmuatan')}
@@ -2380,21 +2270,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.asalmuatan || '';
           const cellValue = props.row.asalmuatan || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -2406,7 +2287,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="DAFTAR BL"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('daftarbl_text')}
@@ -2455,21 +2339,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.daftarbl_text || '';
           const cellValue = props.row.daftarbl_nama || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -2481,7 +2356,10 @@ const GridBookingMuatan = () => {
         width: 300,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="COMODITY"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%] px-8"
               onClick={() => handleSort('comodity')}
@@ -2525,21 +2403,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.comodity || '';
           const cellValue = props.row.comodity || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -2551,7 +2420,10 @@ const GridBookingMuatan = () => {
         width: 300,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="GANDENGAN"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%] px-8"
               onClick={() => handleSort('gandengan')}
@@ -2597,21 +2469,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.gandengan || '';
           const cellValue = props.row.gandengan || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -2623,7 +2486,10 @@ const GridBookingMuatan = () => {
         width: 150,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="TRADO LUAR"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('statustradoluar')}
@@ -2674,7 +2540,10 @@ const GridBookingMuatan = () => {
             : null;
           if (memoData) {
             return (
-              <div className="flex h-full w-full items-center justify-center py-1">
+              <div
+                title={memoData.MEMO}
+                className="flex h-full w-full items-center justify-center py-1"
+              >
                 <div
                   className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
                   style={{
@@ -2702,7 +2571,10 @@ const GridBookingMuatan = () => {
         width: 100,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="PISAH BL"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('statuspisahbl')}
@@ -2752,7 +2624,10 @@ const GridBookingMuatan = () => {
             : null;
           if (memoData) {
             return (
-              <div className="flex h-full w-full items-center justify-center py-1">
+              <div
+                title={memoData.MEMO}
+                className="flex h-full w-full items-center justify-center py-1"
+              >
                 <div
                   className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
                   style={{
@@ -2780,7 +2655,10 @@ const GridBookingMuatan = () => {
         width: 100,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="JOB PTD"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('statusjobptd')}
@@ -2830,7 +2708,10 @@ const GridBookingMuatan = () => {
             : null;
           if (memoData) {
             return (
-              <div className="flex h-full w-full items-center justify-center py-1">
+              <div
+                title={memoData.MEMO}
+                className="flex h-full w-full items-center justify-center py-1"
+              >
                 <div
                   className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
                   style={{
@@ -2858,7 +2739,10 @@ const GridBookingMuatan = () => {
         width: 100,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="TRANSIT"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('statustransit')}
@@ -2908,7 +2792,10 @@ const GridBookingMuatan = () => {
             : null;
           if (memoData) {
             return (
-              <div className="flex h-full w-full items-center justify-center py-1">
+              <div
+                title={memoData.MEMO}
+                className="flex h-full w-full items-center justify-center py-1"
+              >
                 <div
                   className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
                   style={{
@@ -2936,7 +2823,10 @@ const GridBookingMuatan = () => {
         width: 100,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="STUFFING DEPO"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('statusstuffingdepo')}
@@ -2986,7 +2876,10 @@ const GridBookingMuatan = () => {
             : null;
           if (memoData) {
             return (
-              <div className="flex h-full w-full items-center justify-center py-1">
+              <div
+                title={memoData.MEMO}
+                className="flex h-full w-full items-center justify-center py-1"
+              >
                 <div
                   className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
                   style={{
@@ -3014,7 +2907,10 @@ const GridBookingMuatan = () => {
         width: 100,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="OPEN DOOR"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('statusopendoor')}
@@ -3064,7 +2960,10 @@ const GridBookingMuatan = () => {
             : null;
           if (memoData) {
             return (
-              <div className="flex h-full w-full items-center justify-center py-1">
+              <div
+                title={memoData.MEMO}
+                className="flex h-full w-full items-center justify-center py-1"
+              >
                 <div
                   className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
                   style={{
@@ -3092,7 +2991,10 @@ const GridBookingMuatan = () => {
         width: 100,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="BATAL MUAT"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('statusbatalmuat')}
@@ -3142,7 +3044,10 @@ const GridBookingMuatan = () => {
             : null;
           if (memoData) {
             return (
-              <div className="flex h-full w-full items-center justify-center py-1">
+              <div
+                title={memoData.MEMO}
+                className="flex h-full w-full items-center justify-center py-1"
+              >
                 <div
                   className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
                   style={{
@@ -3170,7 +3075,10 @@ const GridBookingMuatan = () => {
         width: 100,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="SOC"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('statussoc')}
@@ -3216,7 +3124,10 @@ const GridBookingMuatan = () => {
             : null;
           if (memoData) {
             return (
-              <div className="flex h-full w-full items-center justify-center py-1">
+              <div
+                title={memoData.MEMO}
+                className="flex h-full w-full items-center justify-center py-1"
+              >
                 <div
                   className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
                   style={{
@@ -3244,7 +3155,10 @@ const GridBookingMuatan = () => {
         width: 250,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="PENGURUSAN DOOR"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('statuspengurusandoor')}
@@ -3294,7 +3208,10 @@ const GridBookingMuatan = () => {
             : null;
           if (memoData) {
             return (
-              <div className="flex h-full w-full items-center justify-center py-1">
+              <div
+                title={memoData.MEMO}
+                className="flex h-full w-full items-center justify-center py-1"
+              >
                 <div
                   className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
                   style={{
@@ -3322,7 +3239,10 @@ const GridBookingMuatan = () => {
         width: 150,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="APPROVAL"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('statusapproval')}
@@ -3372,7 +3292,10 @@ const GridBookingMuatan = () => {
             : null;
           if (memoData) {
             return (
-              <div className="flex h-full w-full items-center justify-center py-1">
+              <div
+                title={memoData.MEMO}
+                className="flex h-full w-full items-center justify-center py-1"
+              >
                 <div
                   className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
                   style={{
@@ -3400,7 +3323,10 @@ const GridBookingMuatan = () => {
         width: 150,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="MODIFIED BY"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onContextMenu={(event) =>
@@ -3447,21 +3373,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.modifiedby || '';
           const cellValue = props.row.modifiedby || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -3473,7 +3390,10 @@ const GridBookingMuatan = () => {
         headerCellClass: 'column-headers',
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="CREATED AT"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('created_at')}
@@ -3520,21 +3440,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.created_at || '';
           const cellValue = props.row.created_at || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       },
@@ -3548,7 +3459,10 @@ const GridBookingMuatan = () => {
 
         width: 250,
         renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
+          <div
+            title="UPDATED AT"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
             <div
               className="headers-cell h-[50%]"
               onClick={() => handleSort('updated_at')}
@@ -3595,21 +3509,12 @@ const GridBookingMuatan = () => {
           const columnFilter = filters.filters.updated_at || '';
           const cellValue = props.row.updated_at || '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
           );
         }
       }
@@ -4016,9 +3921,7 @@ const GridBookingMuatan = () => {
   // };
 
   const onSuccess = async (
-    indexOnPage: number,
-    fetchedPages: number[],
-    pagedData: Record<string, BookingOrderanMuatan[]>,
+    dataIndex: number,
     pageNumber: number,
     keepOpenModal = false,
     focusId: string | null = null
@@ -4026,11 +3929,6 @@ const GridBookingMuatan = () => {
     dispatch(setClearLookup(true));
     clearError();
     closeDialog();
-    setIsFetchingManually(true);
-    // Tandai baris hasil simpan agar Row Combiner memfokuskannya BY-ID setelah
-    // data window settle. Lebih andal daripada selectCell by-index yang meleset
-    // saat window bergeser.
-    pendingFocusIdRef.current = focusId != null ? String(focusId) : null;
 
     try {
       if (keepOpenModal) {
@@ -4044,76 +3942,45 @@ const GridBookingMuatan = () => {
       }
 
       if (mode !== 'delete') {
-        // Blokir data-effect memproses ulang hasil refetch pasca-mutasi selama
-        // window settle, agar fokus by-id tidak tertimpa.
-        suppressRefetchRef.current = true;
+        // `dataIndex` dari backend = index ABSOLUT 0-based di seluruh daftar
+        // terfilter, seperti bl-header. Versi lama menerima `itemIndex` yang
+        // dihitung relatif terhadap window pilihan backend plus `fetchedPages`
+        // dan `pagedData`, jadi window grid ditentukan backend dan index-nya
+        // harus dinaikkan dulu ke absolut di sini — dua hitungan window yang
+        // harus selalu sepakat.
+        const absoluteIndex = Math.max(0, Number(dataIndex) || 0);
+        const pageOfRow = Math.max(1, Number(pageNumber) || 1);
 
-        const response = await api2.get(
-          `/redis/get/bookingorderanmuatan-page-${pageNumber}`
+        // Window dibuat BERAKHIR di halaman baris tersebut: window yang selalu
+        // mulai di kelipatan WINDOW_SIZE membuat baris di halaman terakhir
+        // menghasilkan window satu baris, tanpa scrollbar untuk melihat data
+        // sebelumnya.
+        const logicalStartPage = Math.max(1, pageOfRow - WINDOW_SIZE + 1);
+        const rowIdxInWindow = Math.max(
+          0,
+          absoluteIndex - (logicalStartPage - 1) * filters.limit
         );
-        const loadedRows: BookingOrderanMuatan[] = Array.isArray(response.data)
-          ? response.data
-          : [];
 
-        // Fokus BERDASARKAN ID baris, bukan indexOnPage dari backend. Setelah
-        // edit, posisi baris di window yang dimuat bisa berbeda dari hitungan
-        // index backend sehingga fokus meleset — inilah gejala "selected id
-        // sudah pindah tapi select cell-nya belum". Fallback ke indexOnPage
-        // bila id tak ketemu.
-        const focusIdx =
-          focusId != null
-            ? loadedRows.findIndex((r) => String(r.id) === String(focusId))
-            : -1;
-        const targetIndex = focusIdx >= 0 ? focusIdx : indexOnPage;
+        // Fokus baris hasil simpan dikunci lewat ID, bukan cuma index:
+        // sampai data baru datang `rows` masih berisi window lama, jadi
+        // index saja akan menjangkar ke baris lain di posisi itu.
+        pendingFocusIdRef.current = focusId != null ? String(focusId) : null;
 
-        setIsDataUpdated(true);
-        setShouldBulkFetch(false);
-        setRows([]);
-        setRows(loadedRows);
-        setVisiblePages(fetchedPages);
-        setSelectedRow(targetIndex);
-        selectedRowRef.current = targetIndex;
-        setPageDataCache(
-          new Map(
-            Object.entries(pagedData).map(([key, value]) => [
-              Number(key),
-              value as BookingOrderanMuatan[]
-            ])
-          )
-        );
-        setCurrentPage(pageNumber);
-
-        const updatedBuffer = new Map(streamBufferRef.current);
-        Object.entries(pagedData).forEach(([key, value]) => {
-          updatedBuffer.set(Number(key), value as BookingOrderanMuatan[]);
-        });
-        streamBufferRef.current = updatedBuffer;
+        setCurrentPage(pageOfRow);
+        resetBufferingCache(logicalStartPage);
+        setSelectedRow(rowIdxInWindow);
+        selectedRowRef.current = rowIdxInWindow;
 
         setTimeout(() => {
-          gridRef?.current?.selectCell({ rowIdx: targetIndex, idx: 1 });
+          gridRef?.current?.scrollToCell?.({
+            rowIdx: rowIdxInWindow,
+            idx: 1
+          });
+          gridRef?.current?.selectCell({
+            rowIdx: rowIdxInWindow,
+            idx: 1
+          });
         }, 200);
-
-        // Penahan fokus pasca-mutasi. setCurrentPage(pageNumber) memicu refetch
-        // yang menjalankan Row Combiner lagi; karena pendingFocusIdRef sudah
-        // dikonsumsi pada run pertama, cabang else-nya men-scroll ke baris 0
-        // (gejala "edit selalu balik ke baris 1"). Re-assert id fokus beberapa
-        // kali selama window settle lalu bersihkan.
-        if (focusId != null) {
-          [120, 320, 620].forEach((d) =>
-            setTimeout(() => {
-              pendingFocusIdRef.current = String(focusId);
-            }, d)
-          );
-          setTimeout(() => {
-            if (String(pendingFocusIdRef.current) === String(focusId)) {
-              pendingFocusIdRef.current = null;
-            }
-          }, 950);
-        }
-
-        setTimeout(() => {
-          suppressRefetchRef.current = false;
-        }, 1000);
       }
 
       setIsDataUpdated(false);
@@ -4121,7 +3988,6 @@ const GridBookingMuatan = () => {
       console.error('Error during onSuccess:', error);
       setIsDataUpdated(false);
     } finally {
-      setIsFetchingManually(false);
       setIsDataUpdated(false);
     }
   };
@@ -4227,14 +4093,7 @@ const GridBookingMuatan = () => {
           },
           {
             onSuccess: (data) =>
-              onSuccess(
-                data.itemIndex,
-                data.fetchedPages,
-                data.pagedData,
-                data.pageNumber,
-                keepOpenModal,
-                data.id
-              )
+              onSuccess(data.dataIndex, data.pageNumber, keepOpenModal, data.id)
           }
         );
 
@@ -4251,14 +4110,7 @@ const GridBookingMuatan = () => {
           },
           {
             onSuccess: (data) =>
-              onSuccess(
-                data.itemIndex,
-                data.fetchedPages,
-                data.pagedData,
-                data.pageNumber,
-                false,
-                data.id
-              )
+              onSuccess(data.dataIndex, data.pageNumber, false, data.id)
           }
         );
         queryClient.invalidateQueries('bookingorderan');
@@ -4283,14 +4135,7 @@ const GridBookingMuatan = () => {
         },
         {
           onSuccess: (data) =>
-            onSuccess(
-              data.itemIndex,
-              data.fetchedPages,
-              data.pagedData,
-              data.pageNumber,
-              false,
-              data.id
-            )
+            onSuccess(data.dataIndex, data.pageNumber, false, data.id)
         }
       );
 
@@ -4639,6 +4484,25 @@ const GridBookingMuatan = () => {
           jenisOrderan: String(selectedJenisOrderan)
         }
       }));
+      // WAJIB: tanpa ini shouldBulkFetch tetap false — ia dimatikan cabang
+      // "bulkData kosong" saat mount (JENIS ORDERAN belum dipilih, backend
+      // balas 0 baris). Akibatnya fetch berikutnya memakai limit 1 halaman,
+      // rows cuma 50 dari 250, dan scrollbar jadi pendek + lompat-lompat.
+      // Pola dari GridBlHeader: tiap perubahan filter membangun ulang window.
+      setCurrentPage(1);
+      setRows([]);
+      resetBufferingCache();
+      // Tanpa ini grid tidak pernah memilih baris pertama sendiri, jadi ia
+      // belum punya fokus DOM dan Ctrl+Home / Ctrl+End baru bereaksi setelah
+      // user mengklik salah satu baris. Pola dari GridBlHeader.
+      // Dataset dibangun ulang, jadi ini BUKAN pergeseran window. Load awal
+      // booking bisa kosong (JENIS ORDERAN belum dipilih) dan effect
+      // pagination sudah menyalakan isPageTransitionRef; kalau dibiarkan,
+      // Row Combiner memilih cabang transisi dan selectCell tidak pernah
+      // dipanggil — grid tanpa fokus DOM, Ctrl+Home / Ctrl+End mati sampai
+      // user mengklik baris.
+      isPageTransitionRef.current = false;
+      pendingInitialFocusRef.current = true;
     }
   }, [selectedJenisOrderan, selectedJenisOrderanNama]);
 
@@ -4674,7 +4538,6 @@ const GridBookingMuatan = () => {
         selectedDate !== filters.filters.tglDari ||
         selectedDate2 !== filters.filters.tglSampai
       ) {
-        //
         setFilters((prevFilters) => ({
           ...prevFilters,
           filters: {
@@ -4684,22 +4547,26 @@ const GridBookingMuatan = () => {
             jenisOrderan: String(selectedJenisOrderan)
           }
         }));
+        setCurrentPage(1);
+        setRows([]);
+        resetBufferingCache();
+        // Dataset dibangun ulang, jadi ini BUKAN pergeseran window. Load awal
+        // booking bisa kosong (JENIS ORDERAN belum dipilih) dan effect
+        // pagination sudah menyalakan isPageTransitionRef; kalau dibiarkan,
+        // Row Combiner memilih cabang transisi dan selectCell tidak pernah
+        // dipanggil — grid tanpa fokus DOM, Ctrl+Home / Ctrl+End mati sampai
+        // user mengklik baris.
+        isPageTransitionRef.current = false;
+        pendingInitialFocusRef.current = true;
       }
     }
   }, [selectedDate, selectedDate2, filters, onReload, isFirstLoad]);
 
   // 1. Bulk Fetch — sekali ambil WINDOW_SIZE halaman, lalu dipecah ke cache.
   useEffect(() => {
-    if (
-      !shouldBulkFetch ||
-      !allDataBookingMuatan ||
-      isDataUpdated ||
-      // Selama settle pasca-mutasi (add/edit), jangan biarkan hasil refetch
-      // membangun ulang cache — kalau tidak, Row Combiner jalan lagi setelah
-      // pendingFocusIdRef dikonsumsi & fokus loncat ke baris 1.
-      suppressRefetchRef.current
-    )
+    if (!shouldBulkFetch || !allDataBookingMuatan || isDataUpdated) {
       return;
+    }
 
     const bulkData = allDataBookingMuatan.data || [];
     if (bulkData.length === 0) {
@@ -4762,13 +4629,7 @@ const GridBookingMuatan = () => {
   // 2. Pagination Fetch — hasil fetch satu halaman (buffer miss) masuk cache
   //    dan window digeser satu langkah.
   useEffect(() => {
-    if (
-      shouldBulkFetch ||
-      isDataUpdated ||
-      isFetchingManually ||
-      suppressRefetchRef.current
-    )
-      return;
+    if (shouldBulkFetch || isDataUpdated || isFetchingManually) return;
     if (!allDataBookingMuatan) return;
 
     const newRows = allDataBookingMuatan.data || [];
@@ -4844,10 +4705,21 @@ const GridBookingMuatan = () => {
 
   // 3. Row Combiner — gabungkan halaman yang sedang terlihat jadi `rows`.
   useEffect(() => {
+    // Dedupe per id: setelah sebuah baris dihapus, halaman di server
+    // bergeser satu baris, sedangkan cache window masih memegang susunan
+    // lama — baris yang sama bisa muncul di dua halaman cache sekaligus dan
+    // react-data-grid melapor "two children with the same key".
     const combinedRows: BookingOrderanMuatan[] = [];
+    const idTerpakai = new Set<string>();
     visiblePages?.forEach((page) => {
       const pageData = pageDataCache.get(page);
-      if (pageData) combinedRows.push(...pageData);
+      if (!pageData) return;
+      pageData.forEach((row) => {
+        const id = String(row.id);
+        if (idTerpakai.has(id)) return;
+        idTerpakai.add(id);
+        combinedRows.push(row);
+      });
     });
 
     if (combinedRows.length === 0) return;

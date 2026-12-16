@@ -44,7 +44,7 @@ const GridUserAcl = () => {
     data: useracl,
     isLoading: isLoadingUserAcl,
     refetch
-  } = useGetUserAcl(userAclDetail?.id ?? 0);
+  } = useGetUserAcl(userAclDetail?.id ?? '');
   const [rows, setRows] = useState<Row[]>([]);
   const [selectedRow, setSelectedRow] = useState<number>(0);
   const { user } = useSelector((state: RootState) => state.auth);

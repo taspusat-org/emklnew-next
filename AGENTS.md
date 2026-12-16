@@ -11,6 +11,12 @@ Work in one repo at a time. When a task spans both, state the API contract chang
 implement it in the backend repo, then wire the frontend. Never assume an endpoint exists:
 verify it in `../emklnew-nest/src/modules/<module>/*.controller.ts`.
 
+**Text mode (cetak dot-matrix): read `TEXT-MODE.md` first.** Anything touching text mode,
+`*TEXT.mrt` templates, the print preview, `mrt-converter`, or the Print Agent is covered
+there — it spans both repos and has rules that are easy to break by accident (template
+location, naming convention, one-byte-per-character, two copies of the converter). The
+backend side has its own `TEXT-MODE.md` in `../emklnew-nest`.
+
 ## Project
 
 ERP frontend for EMKL / freight forwarding operations (PT. Transporindo Agung Sejahtera).

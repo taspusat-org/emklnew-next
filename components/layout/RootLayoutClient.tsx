@@ -27,9 +27,30 @@ setLogger({
   warn: console.warn,
   error: (...args: unknown[]) => {
     const err = args[0] as
-      | { isAxiosError?: boolean; response?: { status?: number } | null }
+      | {
+          isAxiosError?: boolean;
+          response?: { status?: number } | null;
+          code?: string;
+          message?: string;
+          __CANCEL__?: boolean;
+        }
       | null
       | undefined;
+    // Pembatalan request BUKAN kegagalan: tiap grid memanggil
+    // cancelPreviousRequest saat filter/sort/search/halaman berganti, jadi
+    // request yang sedang jalan memang sengaja dibatalkan. Tanpa cabang ini
+    // react-query melaporkannya lewat logger dan Next.js dev memunculkan
+    // overlay merah 'Request was cancelled'. Pencocokan pesan dipakai untuk
+    // modul yang masih membungkus pembatalan jadi Error biasa (kode
+    // ERR_CANCELED-nya hilang) — boleh dibuang kalau semuanya sudah memakai
+    // pola lempar-ulang error asli seperti shippinginstruction.api.ts.
+    if (
+      err?.__CANCEL__ ||
+      err?.code === 'ERR_CANCELED' ||
+      err?.message === 'Request was cancelled'
+    ) {
+      return;
+    }
     if (err?.isAxiosError && !err.response) {
       console.warn('🌐 Network Error (react-query):', ...args);
       return;

@@ -24,7 +24,12 @@ export const getTradoFn = async (
     return response.data;
   } catch (error) {
     if (signal?.aborted) {
-      throw new Error('Request was cancelled');
+      // Lempar ulang error ASLI, jangan dibungkus Error baru: membungkusnya
+      // menghapus kode ERR_CANCELED sehingga pemanggil tidak bisa lagi
+      // membedakan pembatalan yang disengaja (cancelPreviousRequest saat
+      // filter/sort berganti) dari kegagalan sungguhan. Pola ini mengikuti
+      // penerimaan.api.ts.
+      throw error;
     }
     // Jangan pakai console.error di sini. AxiosInstance sudah menangani &
     // mencatat network error (sebagai console.warn) + menampilkan offline

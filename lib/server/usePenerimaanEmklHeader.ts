@@ -1,174 +1,210 @@
-import { useToast } from '@/hooks/use-toast';
-import { useQuery, useQueryClient, useMutation } from 'react-query';
+import axios, { AxiosError } from 'axios';
+import { useDispatch } from 'react-redux';
+import { useAlert } from '../store/client/useAlert';
+import { IErrorResponse } from '../types/user.type';
+import { useFormError } from '../hooks/formErrorContext';
+import {
+  QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient
+} from 'react-query';
 import {
   setProcessed,
   setProcessing
 } from '../store/loadingSlice/loadingSlice';
-import { useDispatch } from 'react-redux';
 import {
-  getPenerimaanEmklHeaderFn,
+  deletePenerimaanEmklHeaderFn,
   getPenerimaanEmklDetailFn,
+  getPenerimaanEmklHeaderFn,
   storePenerimaanEmklHeaderFn,
-  updatePenerimaanEmklHeaderFn,
-  deletePenerimaanEmklHeaderFn
+  updatePenerimaanEmklHeaderFn
 } from '../apis/penerimaanemklheader.api';
-import { AxiosError } from 'axios';
-import { IErrorResponse } from '../types/user.type';
-import { useAlert } from '../store/client/useAlert';
+
+const invalidatePenerimaanEmklHeader = (queryClient: QueryClient) => {
+  void queryClient.invalidateQueries('penerimaanemklheader');
+  void queryClient.invalidateQueries('penerimaanemkldetail');
+  void queryClient.invalidateQueries('pengeluaranemklheaderpengembalian');
+  void queryClient.invalidateQueries('pengeluaranemklheaderlist');
+};
 
 export const useGetPenerimaanEmklHeader = (
   filters: {
+    page?: number;
+    limit?: number;
+    customOffset?: number;
+    search?: string;
+    sortBy?: string;
+    sortDirection?: string;
     filters?: {
       nobukti?: string;
       tglbukti?: string;
       tgljatuhtempo?: string;
       keterangan?: string | null;
+      bank_nama?: string;
+      karyawan_nama?: string;
+      nowarkat?: string;
+      penerimaan_nobukti?: string;
+      pengeluaran_nobukti?: string;
+      hutang_nobukti?: string;
+      statusformat_nama?: string;
+      modifiedby?: string;
+      created_at?: string;
+      updated_at?: string;
       tglDari?: string | null;
       tglSampai?: string | null;
     };
-    page?: number;
-    sortBy?: string;
-    sortDirection?: string;
-    limit?: number;
-    search?: string; // Kata kunci pencarian
-  } = {}
+  } = {},
+  signal?: AbortSignal
 ) => {
-  const dispatch = useDispatch();
-  const { toast } = useToast();
-  const { alert } = useAlert();
-  const queryClient = useQueryClient();
-
+  // TANPA dispatch(setProcessing()). Overlay loading global itu dipakai untuk
+  // MUTASI (simpan/edit/hapus), bukan untuk memuat grid — sama seperti
+  // useGetAllBlHeader. Grid ini berjendela: satu kali buka saja sudah
+  // menembak bulk fetch + beberapa prefetch, dan tiap pergeseran window
+  // menembak lagi. Menyalakan overlay global di query-nya membuat layar
+  // berkedip "loading" terus-menerus padahal grid sudah menampilkan data.
   return useQuery(
     ['penerimaanemklheader', filters],
-    async () => {
-      // Only trigger processing if the page is 1
-      if (filters.page === 1) {
-        dispatch(setProcessing());
-      }
-
-      try {
-        const data = await getPenerimaanEmklHeaderFn(filters);
-        return data;
-      } catch (error) {
-        // Show error toast and dispatch processed
-        dispatch(setProcessed());
-        alert({
-          title: 'Gagal',
-          variant: 'danger',
-          submitText: 'OK'
-        });
-        throw error;
-      } finally {
-        // Regardless of success or failure, we dispatch setProcessed after the query finishes
-        dispatch(setProcessed());
-      }
-    },
+    async () => await getPenerimaanEmklHeaderFn(filters, signal),
     {
-      // Optionally, you can use the `onSettled` callback if you want to reset the processing state after query success or failure
-      onSettled: () => {
-        if (filters.page === 1) {
-          dispatch(setProcessed());
-        }
+      enabled: !signal?.aborted && (filters.page ?? 1) >= 1,
+      staleTime: 0,
+      cacheTime: 0,
+      // Pembatalan request BUKAN error: cancelPreviousRequest membatalkan
+      // request tiap kali filter/sort/search/halaman berganti, jadi itu
+      // kondisi normal. Tanpa penjaga ini react-query melaporkannya dan
+      // Next.js memunculkan overlay merah "Request was cancelled". Pola dari
+      // usePenerimaan.ts.
+      onError: (error: unknown) => {
+        const err = error as AxiosError;
+        if (axios.isCancel(err) || err?.code === 'ERR_CANCELED') return;
       }
     }
   );
 };
+
+export const useGetPenerimaanEmklDetail = (
+  filters: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    sortBy?: string;
+    sortDirection?: string;
+    filters?: {
+      nobukti?: string;
+      keterangan?: string | null;
+      nominal?: string;
+      pengeluaranemkl_nobukti?: string;
+    };
+  } = {},
+  signal?: AbortSignal
+) => {
+  // Key 'penerimaanemkldetail', BUKAN 'penerimaanemkl'. Prefix lama dipakai
+  // bersama modul penomoran penerimaanemkl sehingga cache keduanya saling
+  // menimpa walau isinya tidak terkait.
+  return useQuery(
+    ['penerimaanemkldetail', filters],
+    async () => await getPenerimaanEmklDetailFn(filters),
+    {
+      // HARUS `&&`. Dengan `||`, `!signal?.aborted` bernilai true saat signal
+      // undefined sehingga query tetap jalan walau nobukti kosong.
+      enabled: !!filters?.filters?.nobukti && !signal?.aborted
+    }
+  );
+};
+
 export const useCreatePenerimaanEmklHeader = () => {
+  const { setError } = useFormError();
   const queryClient = useQueryClient();
   const dispatch = useDispatch();
-  const { toast } = useToast();
   const { alert } = useAlert();
 
   return useMutation(storePenerimaanEmklHeaderFn, {
-    // before the mutation fn runs
     onMutate: () => {
       dispatch(setProcessing());
     },
-    // on success, invalidate + toast + clear loading
     onSuccess: () => {
-      void queryClient.invalidateQueries(['penerimaanemklheader']);
-      void queryClient.invalidateQueries('penerimaanemkl');
-      void queryClient.invalidateQueries('pengeluaranemklheaderpengembalian');
-      void queryClient.invalidateQueries('pengeluaranemklheaderlist');
-      toast({
-        title: 'Proses Berhasil',
-        description: 'Data Berhasil Ditambahkan'
-      });
+      invalidatePenerimaanEmklHeader(queryClient);
       dispatch(setProcessed());
     },
-    // on error, toast + clear loading
     onError: (error: AxiosError) => {
       const err = (error.response?.data as IErrorResponse) ?? {};
-      alert({
-        title: err.message ?? 'Gagal',
-        variant: 'danger',
-        submitText: 'OK'
-      });
+
+      if (err !== undefined) {
+        const errorFields = Array.isArray(err.message) ? err.message : [];
+        // 400 dengan message berupa STRING (BadRequestException dari service,
+        // bukan daftar issue zod) tidak punya field tujuan: setError akan
+        // menaruhnya entah di mana dan layar tetap diam. Lempar ke alert.
+        if (err.statusCode === 400 && errorFields.length > 0) {
+          errorFields?.forEach((err: { path: string[]; message: string }) => {
+            const path = err.path[0];
+            setError(path, err.message);
+          });
+        } else {
+          alert({
+            title: err.message ?? 'Gagal',
+            variant: 'danger',
+            submitText: 'OK'
+          });
+        }
+      }
+      dispatch(setProcessed());
+    },
+    onSettled: () => {
       dispatch(setProcessed());
     }
-    // alternatively: always clear loading, whether success or fail
-    // onSettled: () => {
-    //   dispatch(clearProcessing());
-    // }
   });
-};
-export const useGetPenerimaanEmklDetail = (
-  filters: {
-    filters?: {
-      nobukti?: string;
-      tglbukti?: string;
-      keterangan?: string | null;
-    };
-    sortBy?: string;
-    sortDirection?: string;
-    search?: string; // Kata kunci pencarian
-  } = {}
-) => {
-  return useQuery(
-    ['penerimaanemkl', filters],
-    async () => await getPenerimaanEmklDetailFn(filters)
-  );
 };
 
 export const useUpdatePenerimaanEmklHeader = () => {
+  const { setError } = useFormError();
   const queryClient = useQueryClient();
-  const { toast } = useToast();
+  const dispatch = useDispatch();
   const { alert } = useAlert();
 
   return useMutation(updatePenerimaanEmklHeaderFn, {
+    onMutate: () => {
+      dispatch(setProcessing());
+    },
     onSuccess: () => {
-      void queryClient.invalidateQueries('penerimaanemkl');
-      void queryClient.invalidateQueries('pengeluaranemklheaderpengembalian');
-      void queryClient.invalidateQueries('pengeluaranemklheaderlist');
-      //   toast({
-      //     title: 'Proses Berhasil.',
-      //     description: 'Data Berhasil Diubah.'
-      //   });
+      invalidatePenerimaanEmklHeader(queryClient);
+      dispatch(setProcessed());
     },
     onError: (error: AxiosError) => {
       const errorResponse = error.response?.data as IErrorResponse;
+
       if (errorResponse !== undefined) {
-        alert({
-          title: errorResponse.message ?? 'Gagal',
-          variant: 'danger',
-          submitText: 'OK'
-        });
+        const errorFields = Array.isArray(errorResponse.message)
+          ? errorResponse.message
+          : [];
+
+        if (errorResponse.statusCode === 400 && errorFields.length > 0) {
+          errorFields?.forEach((err: { path: string[]; message: string }) => {
+            const path = err.path[0];
+            setError(path, err.message);
+          });
+        } else {
+          alert({
+            title: errorResponse.message ?? 'Gagal',
+            variant: 'danger',
+            submitText: 'OK'
+          });
+        }
       }
+    },
+    onSettled: () => {
+      dispatch(setProcessed());
     }
   });
 };
+
 export const useDeletePenerimaanEmklHeader = () => {
   const queryClient = useQueryClient();
-  const { toast } = useToast();
   const { alert } = useAlert();
 
   return useMutation(deletePenerimaanEmklHeaderFn, {
     onSuccess: () => {
-      void queryClient.invalidateQueries('penerimaanemkl');
-      toast({
-        title: 'Proses Berhasil.',
-        description: 'Data Berhasil Dihapus.'
-      });
+      invalidatePenerimaanEmklHeader(queryClient);
     },
     onError: (error: AxiosError) => {
       const errorResponse = error.response?.data as IErrorResponse;
