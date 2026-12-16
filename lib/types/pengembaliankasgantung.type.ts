@@ -17,7 +17,8 @@ export interface PengembalianKasGantungHeader {
   updated_at: string;
   // Kolom turunan dari vpengembaliankasgantungheader. Akhirannya `_text`
   // (bukan `_nama`) supaya nama kolom, key filter, dan key sort yang dikirim
-  // grid sama persis dengan kolom view — lihat sql/views/pengembaliankasgantung.sql.
+  // grid sama persis dengan kolom view — lihat migration backend
+  // 20261216000002_create_vpengembaliankasgantung.ts.
   relasi_text: string | null;
   bank_text: string | null;
   coakasmasuk_text: string | null;
