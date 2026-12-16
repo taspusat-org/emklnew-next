@@ -1,11 +1,11 @@
 import React from 'react';
+import { AxiosError } from 'axios';
 import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, setLogger } from 'react-query';
 
 jest.mock('@/lib/apis/panjarheader.api', () => ({
   getAllPanjarHeaderFn: jest.fn().mockResolvedValue({ data: [] }),
   getPanjarMuatanDetailFn: jest.fn().mockResolvedValue({ data: [] }),
-  getPanjarBongkaranDetailFn: jest.fn().mockResolvedValue({ data: [] }),
   storePanjarHeaderFn: jest.fn(),
   updatePanjarHeaderFn: jest.fn(),
   deletePanjarHeaderFn: jest.fn()
@@ -34,6 +34,7 @@ import {
   getPanjarMuatanDetailFn
 } from '@/lib/apis/panjarheader.api';
 import {
+  handlePanjarMutationError,
   useGetAllPanjarHeader,
   useGetPanjarMuatanDetail
 } from '@/lib/server/usePanjarheader';
@@ -75,7 +76,13 @@ describe('useGetPanjarMuatanDetail', () => {
   test('tetap fetch saat dipanggil tanpa filters (jalur FormPanjarHeader)', async () => {
     renderHook(() => useGetPanjarMuatanDetail(panjarId), { wrapper });
 
-    await waitFor(() => expect(getPanjarMuatanDetailFn).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(getPanjarMuatanDetailFn).toHaveBeenCalledWith(
+        panjarId,
+        {},
+        undefined
+      )
+    );
   });
 
   test('tidak fetch saat id kosong', async () => {
@@ -102,5 +109,70 @@ describe('useGetAllPanjarHeader', () => {
     });
 
     await waitFor(() => expect(getAllPanjarHeaderFn).toHaveBeenCalled());
+  });
+});
+
+describe('handlePanjarMutationError', () => {
+  const axiosError = (status: number, data: unknown) =>
+    ({ response: { status, data }, code: undefined }) as unknown as AxiosError;
+
+  test('400 per field: path digabung titik sampai ke baris detail', () => {
+    const alert = jest.fn();
+    const setError = jest.fn();
+
+    handlePanjarMutationError(
+      axiosError(400, {
+        statusCode: 400,
+        message: [
+          { path: ['jenisorder_id'], message: 'JENIS ORDER WAJIB DIISI' },
+          {
+            path: ['details', 2, 'nominal'],
+            message: 'NOMINAL HARUS LEBIH DARI 0'
+          }
+        ]
+      }),
+      { alert, setError, fallbackTitle: 'GAGAL' }
+    );
+
+    expect(setError).toHaveBeenCalledWith(
+      'jenisorder_id',
+      'JENIS ORDER WAJIB DIISI'
+    );
+    expect(setError).toHaveBeenCalledWith(
+      'details.2.nominal',
+      'NOMINAL HARUS LEBIH DARI 0'
+    );
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  test('409 (sedang dikunci) tampil sebagai alert berpesan backend', () => {
+    const alert = jest.fn();
+    const setError = jest.fn();
+
+    handlePanjarMutationError(
+      axiosError(409, {
+        statusCode: 409,
+        message: 'DATA SEDANG DIEDIT OLEH BUDI.'
+      }),
+      { alert, setError, fallbackTitle: 'GAGAL' }
+    );
+
+    expect(alert).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'DATA SEDANG DIEDIT OLEH BUDI.' })
+    );
+    expect(setError).not.toHaveBeenCalled();
+  });
+
+  test('request yang dibatalkan diabaikan', () => {
+    const alert = jest.fn();
+    const setError = jest.fn();
+
+    handlePanjarMutationError(
+      { code: 'ERR_CANCELED' } as unknown as AxiosError,
+      { alert, setError, fallbackTitle: 'GAGAL' }
+    );
+
+    expect(alert).not.toHaveBeenCalled();
+    expect(setError).not.toHaveBeenCalled();
   });
 });

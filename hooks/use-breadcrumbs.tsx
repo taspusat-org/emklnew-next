@@ -18,6 +18,18 @@ const routeMapping: Record<string, BreadcrumbItem[]> = {
   '/dashboard/product': [
     { title: 'Dashboard', link: '/dashboard' },
     { title: 'Product', link: '/dashboard/product' }
+  ],
+  '/dashboard/panjar-header': [
+    { title: 'Dashboard', link: '/dashboard' },
+    { title: 'Panjar biaya', link: '/dashboard/panjar-header' }
+  ],
+  '/dashboard/tarifbiayaemkl': [
+    { title: 'Dashboard', link: '/dashboard' },
+    { title: 'Tarif Biaya EMKL', link: '/dashboard/tarifbiayaemkl' }
+  ],
+  '/dashboard/jenismuatan': [
+    { title: 'Dashboard', link: '/dashboard' },
+    { title: 'Jenis Muatan', link: '/dashboard/jenismuatan' }
   ]
   // Add more custom mappings as needed
 };

@@ -1,5 +1,6 @@
 import { IMeta } from './error.type';
 
+/** Satu baris grid header (view vpanjarheader). Angka berupa teks numeric. */
 export interface PanjarHeader {
   id: string;
   nobukti: string;
@@ -9,6 +10,8 @@ export interface PanjarHeader {
   biayaemkl_id: string;
   biayaemkl_nama: string;
   keterangan: string;
+  /** SUM nominal detail, dihitung view. */
+  total: string;
   modifiedby: string | null;
   created_at: string | null;
   updated_at: string | null;
@@ -21,17 +24,10 @@ export interface PanjarMuatanDetail {
   orderanmuatan_nobukti: string;
   estimasi: string;
   nominal: string;
-  keterangan: string;
+  keterangan: string | null;
   modifiedby?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
-  [key: string]: string | number | boolean | null | undefined;
-}
-
-export interface PanjarBongkaranDetail {
-  id: string;
-  nobukti: string;
-  keterangan: string;
   [key: string]: string | number | boolean | null | undefined;
 }
 
@@ -49,18 +45,22 @@ export interface IAllPanjarMuatanDetail {
   pagination: IMeta;
 }
 
+/**
+ * Key filter grid header = kolom yang di-whitelist backend
+ * (PanjarheaderService.FILTER_COLUMNS) + periode tglDari/tglSampai.
+ */
 export const filterPanjarHeader = {
   nobukti: '',
   tglbukti: '',
-  jenisorder_text: '',
-  biayaemkl_text: '',
+  jenisorder_nama: '',
+  biayaemkl_nama: '',
   keterangan: '',
+  total: '',
   modifiedby: '',
   created_at: '',
   updated_at: '',
   tglDari: '',
-  tglSampai: '',
-  jenisOrderan: ''
+  tglSampai: ''
 };
 
 export const filterPanjarMuatanDetail = {
@@ -68,16 +68,5 @@ export const filterPanjarMuatanDetail = {
   orderanmuatan_nobukti: '',
   estimasi: '',
   nominal: '',
-  keterangan: ''
-};
-
-export interface IAllPanjarBongkaranDetail {
-  data: PanjarBongkaranDetail[];
-  type: string;
-  pagination: IMeta;
-}
-
-export const filterPanjarBongkaranDetail = {
-  nobukti: '',
   keterangan: ''
 };

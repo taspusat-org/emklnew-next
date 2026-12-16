@@ -21,7 +21,6 @@ import ActionButton from '@/components/custom-ui/ActionButton';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import FormJenisMuatan from './FormJenisMuatan';
-import { useQueryClient } from 'react-query';
 import {
   JenisMuatanInput,
   jenismuatanSchema
@@ -36,18 +35,16 @@ import {
 
 import { useSelector } from 'react-redux';
 import { RootState } from '@/lib/store/store';
-import { FaPrint, FaSort, FaSortDown, FaSortUp, FaTimes } from 'react-icons/fa';
+import {
+  FaFileExport,
+  FaPrint,
+  FaSort,
+  FaSortDown,
+  FaSortUp,
+  FaTimes
+} from 'react-icons/fa';
 import { Input } from '@/components/ui/input';
 import { api2 } from '@/lib/utils/AxiosInstance';
-import { useRouter } from 'next/navigation';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select';
 import DraggableColumn from '@/components/custom-ui/DraggableColumns';
 import { highlightText } from '@/components/custom-ui/HighlightText';
 import { useTheme } from 'next-themes';
@@ -79,6 +76,12 @@ import {
 } from '@/lib/utils';
 
 import { getJenisMuatanFn } from '@/lib/apis/jenismuatan.api';
+import {
+  generateJenisMuatanExportFn,
+  generateJenisMuatanReportFn
+} from '@/lib/apis/report.api';
+import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
+import usePermissions from '@/hooks/hasPermission';
 
 interface Filter {
   page: number;
@@ -120,7 +123,6 @@ const GridJenisMuatan = () => {
   const [addFormKey, setAddFormKey] = useState<number>(0);
 
   const [isTransitioning, setIsTransitioning] = useState(false);
-  const [isAfterMutation, setIsAfterMutation] = useState(false);
   const [shouldBulkFetch, setShouldBulkFetch] = useState(true);
   const scrollPositionRef = useRef<number>(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -136,7 +138,6 @@ const GridJenisMuatan = () => {
     null
   );
   const pendingSelectIdxRef = useRef<number>(1); // default ke idx 1 (skip nomor/select)
-  const suppressScrollRef = useRef(false);
   const isPageTransitionRef = useRef(false);
 
   const lastScrollTopRef = useRef<number>(0);
@@ -157,7 +158,6 @@ const GridJenisMuatan = () => {
     useUpdateJenisMuatan();
   const [currentPage, setCurrentPage] = useState(1);
   const [inputValue, setInputValue] = useState<string>('');
-  const [hasMore, setHasMore] = useState(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const lastDispatchedId = useRef<string | null>(null);
   const { mutateAsync: deleteJenisMuatan, isLoading: isLoadingDelete } =
@@ -167,7 +167,6 @@ const GridJenisMuatan = () => {
     {}
   );
   const [mode, setMode] = useState<string>('');
-  const [isFilteringRows, setIsFilteringRows] = useState(false);
   const [dataGridKey, setDataGridKey] = useState(0);
 
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
@@ -176,10 +175,8 @@ const GridJenisMuatan = () => {
     y: number;
   } | null>(null);
   const [fetchedPages, setFetchedPages] = useState<Set<number>>(new Set([1]));
-  const queryClient = useQueryClient();
   const [bulkStartPage, setBulkStartPage] = useState(1);
 
-  const [isFetchingManually, setIsFetchingManually] = useState(false);
   const [rows, setRows] = useState<IJenisMuatan[]>([]);
   const [isDataUpdated, setIsDataUpdated] = useState(false);
   const resizeDebounceTimeout = useRef<NodeJS.Timeout | null>(null);
@@ -188,8 +185,9 @@ const GridJenisMuatan = () => {
   const [checkedRows, setCheckedRows] = useState<Set<string>>(new Set());
   const [isAllSelected, setIsAllSelected] = useState(false);
   const { alert } = useAlert();
-  const { user, cabang_id } = useSelector((state: RootState) => state.auth);
-  const getLookup = useSelector((state: RootState) => state.lookup.data);
+  const { user } = useSelector((state: RootState) => state.auth);
+  const { hasPermission, loading: loadingPermission } = usePermissions();
+  const { generateReport, generateExport } = useReportPdfContext();
   const selectedRowRef = useRef<number>(0);
   useEffect(() => {
     selectedRowRef.current = selectedRow;
@@ -201,7 +199,7 @@ const GridJenisMuatan = () => {
   const activeFilterInputRef = useRef<HTMLElement | null>(null);
   const [selectedCellKey, setSelectedCellKey] = useState<string>('nomor');
   const streamBufferRef = useRef<Map<number, IJenisMuatan[]>>(new Map());
-  const prefetchingPagesRef = useRef<Set<string>>(new Set());
+  const prefetchingPagesRef = useRef<Set<number>>(new Set());
   const STREAM_BUFFER_SIZE = 5;
   const WINDOW_SIZE = 5;
   const ROW_HEIGHT = 27;
@@ -235,7 +233,6 @@ const GridJenisMuatan = () => {
     reset,
     formState: { isSubmitSuccessful }
   } = forms;
-  const router = useRouter();
   const [filters, setFilters] = useState<Filter>({
     page: 1,
     limit: 50,
@@ -245,7 +242,6 @@ const GridJenisMuatan = () => {
     sortDirection: 'asc'
   });
   const gridRef = useRef<DataGridHandle>(null);
-  const [prevFilters, setPrevFilters] = useState<Filter>(filters);
   const effectiveLimit = shouldBulkFetch ? filters.limit * 5 : filters.limit;
   const inputColRefs = useRef<{ [key: string]: HTMLInputElement | null }>({});
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -287,7 +283,18 @@ const GridJenisMuatan = () => {
 
             <div
               className="flex h-[50%] w-full cursor-pointer items-center justify-center"
-              onClick={() => handleClearAllFilters()}
+              onClick={() => {
+                discardPendingFilterUpdates();
+                setFilters({
+                  ...filters,
+                  search: '',
+                  filters: { ...emptyFilters }
+                }),
+                  setInputValue('');
+                setTimeout(() => {
+                  gridRef?.current?.selectCell({ rowIdx: 0, idx: 1 });
+                }, 0);
+              }}
             >
               <FaTimes className="bg-red-500 text-white" />
             </div>
@@ -339,7 +346,7 @@ const GridJenisMuatan = () => {
         name: 'Nama',
         resizable: true,
         draggable: true,
-        width: 300,
+        width: 150,
         headerCellClass: 'column-headers',
         renderHeaderCell: () => (
           <div
@@ -518,7 +525,9 @@ const GridJenisMuatan = () => {
           </div>
         ),
         renderCell: (props: any) => {
-          const memoData = props.row.memo ? JSON.parse(props.row.memo) : null;
+          const memoData = props.row.statusaktif_memo
+            ? JSON.parse(props.row.statusaktif_memo)
+            : null;
           if (memoData) {
             return (
               <div
@@ -826,37 +835,8 @@ const GridJenisMuatan = () => {
     setIsAllSelected(false);
     setRows([]);
     setCurrentPage(1);
-    setSelectedRow(0);
     resetBufferingCache();
   }, []);
-  // Tombol silang di header kolom NO: kosongkan SEMUA filter kolom + search
-  // global dan kembalikan grid ke keadaan awal load (window bulk 5 halaman,
-  // baris pertama terpilih). Wajib ikut resetBufferingCache/setRows/
-  // setCurrentPage: kalau hanya setFilters, shouldBulkFetch tetap false -> hanya
-  // 1 halaman (1-50) yang di-fetch, halaman 2-5 di cache masih berisi data
-  // hasil filter lama, dan tampilan filter (mis. opsi status) sudah kembali ALL
-  // padahal datanya belum.
-  const handleClearAllFilters = () => {
-    cancelPreviousRequest(abortControllerRef);
-    discardPendingFilterUpdates();
-    activeFilterInputRef.current = null;
-    pendingSelectIdxRef.current = 1;
-    setFilters((prev) => ({
-      ...prev,
-      search: '',
-      page: 1,
-      filters: { ...emptyFilters }
-    }));
-    setInputValue('');
-    setCheckedRows(new Set());
-    setIsAllSelected(false);
-    setRows([]);
-    setCurrentPage(1);
-    setSelectedRow(0);
-    selectedRowRef.current = 0;
-    setFetchedPages(new Set([1]));
-    resetBufferingCache();
-  };
 
   const { clearError } = useFormError();
 
@@ -938,13 +918,6 @@ const GridJenisMuatan = () => {
       setCheckedRows(new Set(allIds));
     }
     setIsAllSelected(!isAllSelected);
-  };
-
-  const handleFilterRows = (val: string) => {
-    setIsFilteringRows(true);
-    setTimeout(() => {
-      setIsFilteringRows(false);
-    }, 1000);
   };
 
   const handleClearInput = () => {
@@ -1167,8 +1140,10 @@ const GridJenisMuatan = () => {
     }
   }
 
-  function handleCellClick(args: { row: IJenisMuatan }) {
+  function handleCellClick(args: { row?: IJenisMuatan }) {
     const clickedRow = args.row;
+    // Klik judul kolom memilih sel header; react-data-grid mengirim row undefined.
+    if (!clickedRow) return;
     const rowIndex = rows.findIndex((r) => r.id === clickedRow.id);
     if (rowIndex !== -1) {
       setSelectedRow(rowIndex);
@@ -1506,7 +1481,6 @@ const GridJenisMuatan = () => {
     focusId: string | null = null
   ) => {
     clearError();
-    setIsFetchingManually(true);
     pendingFocusIdRef.current = focusId ?? null;
     try {
       if (keepOpenModal) {
@@ -1519,33 +1493,32 @@ const GridJenisMuatan = () => {
         setPopOver(false);
       }
       if (mode !== 'delete') {
-        const response = await api2.get(
-          `/redis/get/jenismuatan-page-${pageNumber}`
-        );
-        setRows([]);
-        setRows(response.data);
+        const pageRows = (p: number): IJenisMuatan[] =>
+          (pagedData[String(p)] ?? []) as IJenisMuatan[];
+        const loadedRows = fetchedPages.flatMap(pageRows);
+        const focusIdx =
+          focusId != null
+            ? loadedRows.findIndex((r) => String(r.id) === String(focusId))
+            : -1;
+        const targetIndex = focusIdx >= 0 ? focusIdx : indexOnPage;
+
+        setRows(loadedRows);
         setIsDataUpdated(true);
         setVisiblePages(fetchedPages);
-        setSelectedRow(indexOnPage);
-        setPageDataCache(
-          new Map(
-            Object.entries(pagedData).map(([key, value]) => [
-              Number(key),
-              value as IJenisMuatan[]
-            ])
-          )
-        );
+        selectedRowRef.current = targetIndex;
+        setSelectedRow(targetIndex);
+        setPageDataCache(new Map(fetchedPages.map((p) => [p, pageRows(p)])));
         setCurrentPage(pageNumber);
 
-        const updatedBuffer = new Map(streamBufferRef.current);
-        Object.entries(pagedData).forEach(([key, value]) => {
-          updatedBuffer.set(Number(key), value as IJenisMuatan[]);
-        });
-        streamBufferRef.current = updatedBuffer;
+        // Simpan menggeser urutan baris, jadi buffer prefetch lama sudah basi.
+        streamBufferRef.current = new Map(
+          fetchedPages.map((p) => [p, pageRows(p)])
+        );
+        prefetchingPagesRef.current = new Set();
 
         setTimeout(() => {
           gridRef?.current?.selectCell({
-            rowIdx: indexOnPage,
+            rowIdx: targetIndex,
             idx: 1
           });
         }, 200);
@@ -1554,7 +1527,6 @@ const GridJenisMuatan = () => {
       setIsDataUpdated(false);
     } catch (error) {
       console.error('Error during onSuccess:', error);
-      setIsFetchingManually(false);
       setIsDataUpdated(false);
     }
   };
@@ -1611,7 +1583,7 @@ const GridJenisMuatan = () => {
         return;
       }
       if (mode === 'add') {
-        const newOrder = await createJenisMuatan(
+        await createJenisMuatan(
           {
             ...values,
             ...filters
@@ -1628,9 +1600,6 @@ const GridJenisMuatan = () => {
               )
           }
         );
-
-        if (newOrder !== undefined && newOrder !== null) {
-        }
         return;
       }
       if (selectedRowId && mode === 'edit') {
@@ -1651,7 +1620,6 @@ const GridJenisMuatan = () => {
               )
           }
         );
-        queryClient.invalidateQueries('jenismuatans');
       }
     } catch (error: any) {
       if (error?.response?.status !== 400) {
@@ -1664,8 +1632,6 @@ const GridJenisMuatan = () => {
 
   const handleEdit = () => {
     if (selectedRow !== null) {
-      dispatch(setClearLookup(false));
-      fillFormFromRow(rows[selectedRow]);
       setPopOver(true);
       setMode('edit');
     }
@@ -1673,94 +1639,44 @@ const GridJenisMuatan = () => {
   const handleDelete = () => {
     if (selectedRow !== null) {
       setMode('delete');
-      dispatch(setClearLookup(false));
-      fillFormFromRow(rows[selectedRow]);
       setPopOver(true);
     }
   };
   const handleView = () => {
     if (selectedRow !== null) {
       setMode('view');
-      dispatch(setClearLookup(false));
-      fillFormFromRow(rows[selectedRow]);
       setPopOver(true);
     }
   };
 
+  const handleExportExcel = async () => {
+    await generateExport({
+      label: 'Export Jenis Muatan',
+      payload: {
+        search: filters.search,
+        filters: filters.filters,
+        sortBy: filters.sortBy,
+        sortDirection: filters.sortDirection
+      },
+      apiFn: generateJenisMuatanExportFn
+    });
+  };
+
+  // Cetak di backend: progres di toast, PDF dibuka di modal viewer.
   const handleReport = async () => {
-    try {
-      dispatch(setProcessing());
-      const now = new Date();
-      const pad = (n: any) => n.toString().padStart(2, '0');
-      const tglcetak = `${pad(now.getDate())}-${pad(
-        now.getMonth() + 1
-      )}-${now.getFullYear()} ${pad(now.getHours())}:${pad(
-        now.getMinutes()
-      )}:${pad(now.getSeconds())}`;
-      const { page, limit, ...filtersWithoutLimit } = filters;
-
-      const response = await getJenisMuatanFn(filtersWithoutLimit);
-      const reportRows = response.data.map((row) => ({
-        ...row,
-        judullaporan: 'Laporan Jenis Muatan',
-        usercetak: user.username,
-        tglcetak: tglcetak,
-        judul: 'PT.TRANSPORINDO AGUNG SEJAHTERA'
-      }));
-      sessionStorage.setItem(
-        'filtersWithoutLimit',
-        JSON.stringify(filtersWithoutLimit)
-      );
-      import('stimulsoft-reports-js/Scripts/stimulsoft.blockly.editor')
-        .then((module) => {
-          const { Stimulsoft } = module;
-          Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-            '/fonts/tahoma.ttf',
-            'Tahoma'
-          );
-          Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-            '/fonts/tahomabd.ttf',
-            'Tahoma'
-          );
-          Stimulsoft.Base.StiLicense.Key =
-            '6vJhGtLLLz2GNviWmUTrhSqnOItdDwjBylQzQcAOiHksEid1Z5nN/hHQewjPL/4/AvyNDbkXgG4Am2U6dyA8Ksinqp' +
-            '6agGqoHp+1KM7oJE6CKQoPaV4cFbxKeYmKyyqjF1F1hZPDg4RXFcnEaYAPj/QLdRHR5ScQUcgxpDkBVw8XpueaSFBs' +
-            'JVQs/daqfpFiipF1qfM9mtX96dlxid+K/2bKp+e5f5hJ8s2CZvvZYXJAGoeRd6iZfota7blbsgoLTeY/sMtPR2yutv' +
-            'gE9TafuTEhj0aszGipI9PgH+A/i5GfSPAQel9kPQaIQiLw4fNblFZTXvcrTUjxsx0oyGYhXslAAogi3PILS/DpymQQ' +
-            '0XskLbikFsk1hxoN5w9X+tq8WR6+T9giI03Wiqey+h8LNz6K35P2NJQ3WLn71mqOEb9YEUoKDReTzMLCA1yJoKia6Y' +
-            'JuDgUf1qamN7rRICPVd0wQpinqLYjPpgNPiVqrkGW0CQPZ2SE2tN4uFRIWw45/IITQl0v9ClCkO/gwUtwtuugegrqs' +
-            'e0EZ5j2V4a1XDmVuJaS33pAVLoUgK0M8RG72';
-
-          const report = new Stimulsoft.Report.StiReport();
-          const dataSet = new Stimulsoft.System.Data.DataSet('Data');
-
-          report.loadFile('/reports/LaporanJenismuatan.mrt');
-          report.dictionary.dataSources.clear();
-          dataSet.readJson({ data: reportRows });
-          report.regData(dataSet.dataSetName, '', dataSet);
-          report.dictionary.synchronize();
-
-          report.renderAsync(() => {
-            report.exportDocumentAsync((pdfData: any) => {
-              const pdfBlob = new Blob([new Uint8Array(pdfData)], {
-                type: 'application/pdf'
-              });
-              const pdfUrl = URL.createObjectURL(pdfBlob);
-
-              sessionStorage.setItem('pdfUrl', pdfUrl);
-
-              window.open('/reports/jenismuatan', '_blank');
-            }, Stimulsoft.Report.StiExportFormat.Pdf);
-          });
-        })
-        .catch((error) => {
-          console.error('Failed to load Stimulsoft:', error);
-        });
-    } catch (error) {
-      dispatch(setProcessed());
-    } finally {
-      dispatch(setProcessed());
-    }
+    await generateReport({
+      label: 'Jenis Muatan',
+      payload: {
+        mrtName: 'LaporanJenisMuatan.mrt',
+        search: filters.search,
+        filters: filters.filters,
+        sortBy: filters.sortBy,
+        sortDirection: filters.sortDirection,
+        judullaporan: 'LAPORAN JENIS MUATAN'
+      },
+      apiFn: generateJenisMuatanReportFn,
+      onExport: () => handleExportExcel()
+    });
   };
 
   document.querySelectorAll('.column-headers').forEach((element) => {
@@ -1888,12 +1804,7 @@ const GridJenisMuatan = () => {
   // 1. Bulk Fetch Initialization
   useEffect(() => {
     const handleBulkFetch = async () => {
-      if (
-        !shouldBulkFetch ||
-        !allJenisMuatan ||
-        isDataUpdated ||
-        isAfterMutation
-      ) {
+      if (!shouldBulkFetch || !allJenisMuatan || isDataUpdated) {
         return;
       }
 
@@ -1925,7 +1836,6 @@ const GridJenisMuatan = () => {
       const totalPgs = Math.ceil(totalItems / filters.limit) || 1;
 
       setTotalPages(totalPgs);
-      setHasMore(bulkData.length === filters.limit * WINDOW_SIZE);
       setShouldBulkFetch(false);
       setIsFirstLoad(false);
       setIsFetching(false);
@@ -1952,14 +1862,13 @@ const GridJenisMuatan = () => {
     allJenisMuatan,
     shouldBulkFetch,
     isDataUpdated,
-    isAfterMutation,
     filters.limit,
     bulkStartPage
   ]);
 
   // 2. Pagination Fetch & Scroll Adjustment
   useEffect(() => {
-    if (shouldBulkFetch || isDataUpdated || isAfterMutation) {
+    if (shouldBulkFetch || isDataUpdated) {
       return;
     }
 
@@ -2010,9 +1919,6 @@ const GridJenisMuatan = () => {
       setTotalPages(allJenisMuatan.pagination.totalPages);
     }
 
-    setHasMore(newRows.length === filters.limit);
-    setPrevFilters(filters);
-
     setTimeout(() => {
       setIsTransitioning(false);
       setIsFetching(false);
@@ -2032,14 +1938,7 @@ const GridJenisMuatan = () => {
         setTimeout(() => prefetchPages(pagesToPrefetch), 200);
       }
     }, 100);
-  }, [
-    allJenisMuatan,
-    currentPage,
-    filters,
-    isDataUpdated,
-    shouldBulkFetch,
-    isAfterMutation
-  ]);
+  }, [allJenisMuatan, currentPage, filters, isDataUpdated, shouldBulkFetch]);
 
   // 3. Row Combiner (Mapping cache to rows state)
   useEffect(() => {
@@ -2200,23 +2099,14 @@ const GridJenisMuatan = () => {
     }
   }, [isTransitioning, isFetching]);
 
-  // Isi form dari baris terpilih. Dipanggil SINKRON sebelum modal dibuka (bukan
-  // hanya lewat effect): LookUp membaca `lookupNama` (forms.getValues) saat
-  // mount, sedangkan effect baru jalan SETELAH commit dan forms.setValue tidak
-  // memicu re-render. Setelah Add, mode tetap 'add' sehingga effect melewati
-  // pengisian -> Edit langsung sesudah Add membuka LookUp dengan teks kosong.
-  const fillFormFromRow = (rowData?: IJenisMuatan) => {
-    if (!rowData) return;
-    forms.setValue('id', rowData?.id ?? '');
-    forms.setValue('nama', rowData?.nama);
-    forms.setValue('keterangan', rowData?.keterangan);
-    forms.setValue('statusaktif', String(rowData?.statusaktif ?? ''));
-    forms.setValue('statusaktif_text', rowData?.statusaktif_text ?? '');
-  };
-
   useEffect(() => {
+    const rowData = rows[selectedRow];
     if (selectedRow !== null && rows.length > 0 && mode !== 'add') {
-      fillFormFromRow(rows[selectedRow]);
+      forms.setValue('id', rowData?.id ?? '');
+      forms.setValue('nama', rowData?.nama);
+      forms.setValue('keterangan', rowData?.keterangan);
+      forms.setValue('statusaktif', String(rowData?.statusaktif ?? ''));
+      forms.setValue('statusaktif_text', rowData?.statusaktif_text ?? '');
     }
     // JANGAN forms.reset() saat mode 'add' di sini — effect ikut ter-trigger
     // saat `rows` di-update background fetch selama modal Add terbuka, dan akan
@@ -2296,40 +2186,6 @@ const GridJenisMuatan = () => {
             </div>
           </div>
           <div className="flex flex-row items-center">
-            <div>
-              <Select
-                defaultValue="ALL ROWS"
-                onValueChange={handleFilterRows}
-                disabled={isFilteringRows}
-              >
-                <SelectTrigger className="filter-select z-[999999] h-8 w-full cursor-pointer overflow-hidden rounded-sm border border-input-border bg-background-input p-2 text-xs font-thin">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  <SelectGroup>
-                    <SelectItem
-                      className="text=xs cursor-pointer"
-                      value="ALL ROWS"
-                    >
-                      <p className="text-sm font-normal">ALL ROWS</p>
-                    </SelectItem>
-                    <SelectItem
-                      className="text=xs cursor-pointer"
-                      value="CHECKED ROWS"
-                    >
-                      <p className="text-sm font-normal">CHECKED ROWS</p>
-                    </SelectItem>
-                    <SelectItem
-                      className="text=xs cursor-pointer"
-                      value="UNCHECKED ROWS"
-                    >
-                      <p className="text-sm font-normal">UNCHECKED ROWS</p>
-                    </SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
-
             <DraggableColumn
               defaultColumns={columns}
               saveColumns={finalColumns}
@@ -2363,7 +2219,7 @@ const GridJenisMuatan = () => {
           enableVirtualization={true}
           onColumnResize={onColumnResize}
           onColumnsReorder={onColumnsReorder}
-          onScroll={suppressScrollRef.current ? undefined : handleScroll}
+          onScroll={handleScroll}
           renderers={{
             noRowsFallback: <EmptyRowsRenderer />
           }}
@@ -2376,6 +2232,19 @@ const GridJenisMuatan = () => {
             onDelete={handleDelete}
             onView={handleView}
             onEdit={handleEdit}
+            // Subject = kelas ACO (tag controller), action = method HTTP.
+            disableAdd={
+              loadingPermission || !hasPermission('JenisMuatan', 'POST')
+            }
+            disableEdit={
+              loadingPermission || !hasPermission('JenisMuatan', 'PUT')
+            }
+            disableDelete={
+              loadingPermission || !hasPermission('JenisMuatan', 'DELETE')
+            }
+            disableView={
+              loadingPermission || !hasPermission('JenisMuatan', 'GET')
+            }
             rowsLength={rows.length}
             totalItems={
               allJenisMuatan ? allJenisMuatan.pagination.totalItems : 0
@@ -2385,8 +2254,15 @@ const GridJenisMuatan = () => {
               {
                 label: 'Print',
                 icon: <FaPrint />,
+                shortcut: 'P',
                 onClick: () => handleReport(),
                 className: 'bg-cyan-500 hover:bg-cyan-700'
+              },
+              {
+                label: 'Export',
+                icon: <FaFileExport />,
+                onClick: () => handleExportExcel(),
+                className: 'bg-green-600 hover:bg-green-700'
               }
             ]}
           />

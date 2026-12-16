@@ -8,7 +8,7 @@ import PageContainer from '@/components/layout/page-container';
 import { setFieldLength } from '@/lib/store/field-length/fieldLengthSlice';
 import FilterGrid from './components/FilterGrid';
 import GridPanjarHeader from './components/GridPanjarHeader';
-import GridPanjarMuatanDetail from './components/GridPanjarMuatanDetail';
+import { GridTabs } from './components/GridTabs';
 
 const Page = () => {
   const dispatch = useDispatch();
@@ -38,7 +38,7 @@ const Page = () => {
               <GridPanjarHeader />
             </div>
             <div className="col-span-10 h-[500px]">
-              <GridPanjarMuatanDetail />
+              <GridTabs />
             </div>
           </div>
         </TabsContent>

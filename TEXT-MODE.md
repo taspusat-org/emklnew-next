@@ -110,6 +110,7 @@ Alurnya:
    dibuang. Kalau designer dibuka lagi dan draft-nya masih ada, draft itu yang
    dimuat — dengan catatan di status bar bahwa yang dipakai mencetak masih
    template lama.
+
 5. Cetak ulang → tab Text Mode muncul.
 
 Detail yang menopangnya:
