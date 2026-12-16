@@ -1,13 +1,29 @@
-import { GetParams } from '../types/all.type';
-import { IAllAsalKapal, IAsalKapal } from '../types/asalkapal.type';
-import { buildQueryParams } from '../utils';
-import { api, api2 } from '../utils/AxiosInstance';
-import { AsalKapalInput } from '../validations/asalkapal.validation';
-import { MenuInput } from '../validations/menu.validation';
+import { GetParams } from '@/lib/types/all.type';
+import {
+  IAllAsalKapal,
+  IAsalKapalFilter,
+  ICreateAsalKapalResponse,
+  IUpdateAsalKapalResponse
+} from '@/lib/types/asalkapal.type';
+import { buildQueryParams } from '@/lib/utils';
+import { api2 } from '@/lib/utils/AxiosInstance';
+import { AsalKapalInput } from '@/lib/validations/asalkapal.validation';
 
-interface UpdateMenuParams {
+/** State grid yang ikut dikirim supaya backend bisa menghitung posisi baris. */
+export interface AsalKapalGridState {
+  page?: number;
+  limit?: number;
+  search?: string;
+  filters?: Partial<IAsalKapalFilter>;
+  sortBy?: string;
+  sortDirection?: 'asc' | 'desc';
+}
+
+export type AsalKapalPayload = AsalKapalInput & AsalKapalGridState;
+
+interface UpdateAsalKapalParams {
   id: string;
-  fields: AsalKapalInput;
+  fields: AsalKapalPayload;
 }
 
 export const getAsalKapalFn = async (
@@ -15,98 +31,48 @@ export const getAsalKapalFn = async (
   signal?: AbortSignal
 ): Promise<IAllAsalKapal> => {
   try {
-    const queryParams = buildQueryParams(filters);
-
     const response = await api2.get('/asalkapal', {
-      params: queryParams,
+      params: buildQueryParams(filters),
       signal
     });
-
     return response.data;
-  } catch (error) {
+  } catch {
     if (signal?.aborted) {
       throw new Error('Request was cancelled');
     }
-    console.error('Error fetching data', error);
-    throw new Error('Failed to fetch data');
+    throw new Error('Failed to fetch asal kapal');
   }
 };
-export const deleteAsalKapalFn = async (id: string) => {
-  try {
-    const response = await api2.delete(`/asalkapal/${id}`);
-    return response.data; // Optionally return response data if needed
-  } catch (error) {
-    console.error('Error deleting order:', error);
-    throw error; // Re-throw the error if you want to handle it in the calling function
-  }
+
+export const deleteAsalKapalFn = async (id: string): Promise<unknown> => {
+  const response = await api2.delete(`/asalkapal/${id}`);
+  return response.data;
 };
-export const updateAsalKapalFn = async ({ id, fields }: UpdateMenuParams) => {
+
+export const updateAsalKapalFn = async ({
+  id,
+  fields
+}: UpdateAsalKapalParams): Promise<IUpdateAsalKapalResponse> => {
   const response = await api2.put(`/asalkapal/update/${id}`, fields);
   return response.data;
 };
 
-export const storeAsalKapalFn = async (fields: AsalKapalInput) => {
-  const response = await api2.post(`/asalkapal`, fields);
-
+export const storeAsalKapalFn = async (
+  fields: AsalKapalPayload
+): Promise<ICreateAsalKapalResponse> => {
+  const response = await api2.post('/asalkapal', fields);
   return response.data;
 };
 
-export const exportAsalKapalFn = async (filters: any): Promise<any> => {
+/** Export kecil (blob) untuk tombol export di halaman viewer laporan. */
+export const exportAsalKapalFn = async (filters: GetParams): Promise<Blob> => {
   try {
-    const queryParams = buildQueryParams(filters);
     const response = await api2.get('/asalkapal/export', {
-      params: queryParams,
-      responseType: 'blob' // Pastikan respon dalam bentuk Blob
+      params: buildQueryParams(filters),
+      responseType: 'blob'
     });
-
-    return response.data; // Return the Blob file from response
-  } catch (error) {
-    console.error('Error exporting data:', error);
+    return response.data;
+  } catch {
     throw new Error('Failed to export data');
   }
 };
-
-// export const exportMenuFn = async (filters: any): Promise<any> => {
-//   try {
-//     const queryParams = buildQueryParams(filters);
-//     const response = await api2.get('/menu/export', {
-//       params: queryParams,
-//       responseType: 'blob' // Pastikan respon dalam bentuk Blob
-//     });
-
-//     return response.data; // Return the Blob file from response
-//   } catch (error) {
-//     console.error('Error exporting data:', error);
-//     throw new Error('Failed to export data');
-//   }
-// };
-
-// Correctly typed 'ids' and sending proper data format to the NestJS API
-// export const reportMenuBySelectFn = async (ids: { id: number }[]) => {
-//   try {
-//     // Sending the data in the correct format to the NestJS API
-//     const response = await api2.post(`/menu/report-byselect`, ids);
-
-//     return response.data; // Assuming the API returns the data properly
-//   } catch (error) {
-//     console.error('Error in sending data:', error);
-//     throw new Error('Failed to send data to the API');
-//   }
-// };
-
-// export const exportMenuBySelectFn = async (ids: { id: number }[]) => {
-//   try {
-//     const response = await api2.post('/menu/export-byselect', ids, {
-//       responseType: 'blob'
-//     });
-
-//     return response.data; // Return the Blob file from response
-//   } catch (error) {
-//     console.error('Error exporting data:', error);
-//     throw new Error('Failed to export data');
-//   }
-// };
-
-// export const updateMenuResequenceFn = async (data: any) => {
-//   await api2.put(`/menu/update-resequence`, data);
-// };

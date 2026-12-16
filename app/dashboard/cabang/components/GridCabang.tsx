@@ -21,7 +21,6 @@ import ActionButton from '@/components/custom-ui/ActionButton';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import FormCabang from './FormCabang';
-import { useQueryClient } from 'react-query';
 import { CabangInput, cabangSchema } from '@/lib/validations/cabang.validation';
 
 import {
@@ -33,7 +32,14 @@ import {
 
 import { useSelector } from 'react-redux';
 import { RootState } from '@/lib/store/store';
-import { FaPrint, FaSort, FaSortDown, FaSortUp, FaTimes } from 'react-icons/fa';
+import {
+  FaFileExport,
+  FaPrint,
+  FaSort,
+  FaSortDown,
+  FaSortUp,
+  FaTimes
+} from 'react-icons/fa';
 import { Input } from '@/components/ui/input';
 import { api2 } from '@/lib/utils/AxiosInstance';
 import { useRouter } from 'next/navigation';
@@ -53,6 +59,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useAlert } from '@/lib/store/client/useAlert';
 import { Button } from '@/components/ui/button';
 import Image from 'next/image';
+import { NOMOR_CELL_BOX } from '@/constants/constant';
 import IcClose from '@/public/image/x.svg';
 import { ICabang } from '@/lib/types/cabang.type';
 import {
@@ -76,6 +83,11 @@ import {
 } from '@/lib/utils';
 
 import { getCabangFn } from '@/lib/apis/cabang.api';
+import {
+  generateCabangExportFn,
+  generateCabangReportFn
+} from '@/lib/apis/report.api';
+import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
 
 interface Filter {
   page: number;
@@ -175,7 +187,6 @@ const GridCabang = () => {
     y: number;
   } | null>(null);
   const [fetchedPages, setFetchedPages] = useState<Set<number>>(new Set([1]));
-  const queryClient = useQueryClient();
   const [bulkStartPage, setBulkStartPage] = useState(1);
 
   const [isFetchingManually, setIsFetchingManually] = useState(false);
@@ -197,10 +208,15 @@ const GridCabang = () => {
   // memfokuskan baris itu BERDASARKAN ID (bukan index) setelah data window
   // settle -- index bisa meleset karena window pagination ikut bergeser.
   const pendingFocusIdRef = useRef<string | null>(null);
+  // True selama window settle pasca add/edit: blokir data-effect agar hasil
+  // refetch tidak menimpa fokus by-id ke baris 0. Ref supaya reset-nya tidak
+  // memicu ulang effect.
+  const suppressRefetchRef = useRef(false);
+  const { generateReport, generateExport } = useReportPdfContext();
   const activeFilterInputRef = useRef<HTMLElement | null>(null);
   const [selectedCellKey, setSelectedCellKey] = useState<string>('nomor');
   const streamBufferRef = useRef<Map<number, ICabang[]>>(new Map());
-  const prefetchingPagesRef = useRef<Set<string>>(new Set());
+  const prefetchingPagesRef = useRef<Set<number>>(new Set());
   const STREAM_BUFFER_SIZE = 5;
   const WINDOW_SIZE = 5;
   const ROW_HEIGHT = 27;
@@ -276,62 +292,147 @@ const GridCabang = () => {
       {
         key: 'nomor',
         name: 'NO',
-        width: 50,
+        width: 40,
         headerCellClass: 'column-headers',
         renderHeaderCell: () => (
-          <div className="flex h-full flex-col items-center gap-1">
-            <div className="headers-cell h-[50%] items-center justify-center text-center">
-              <p className="text-sm font-normal">No.</p>
+          <div className="flex h-full w-full flex-col gap-1">
+            <div
+              className="headers-cell h-[50%] w-full"
+              onContextMenu={(event) =>
+                setContextMenu(handleContextMenu(event))
+              }
+            >
+              <p className="w-full text-center text-sm font-normal">No.</p>
             </div>
 
-            <div
-              className="flex h-[50%] w-full cursor-pointer items-center justify-center"
-              onClick={() => handleClearAllFilters()}
-            >
-              <FaTimes className="bg-red-500 text-white" />
+            <div className={`h-[50%] w-[calc(100%+2px)] ${NOMOR_CELL_BOX}`}>
+              <div className="flex justify-center">
+                <Checkbox
+                  checked={isAllSelected}
+                  onCheckedChange={() => handleSelectAll()}
+                  id="header-checkbox"
+                />
+              </div>
+              <div
+                className="flex cursor-pointer items-center justify-center"
+                onClick={() => handleClearAllFilters()}
+              >
+                <FaTimes className="bg-red-500 text-white" />
+              </div>
             </div>
           </div>
         ),
         renderCell: (props: any) => {
-          const localIndex = rows.findIndex((row) => row.id === props.row.id);
+          const rowId = props.row.id;
+          const localIndex = rows.findIndex((row) => row.id === rowId);
           const absoluteNumber =
             localIndex === -1
               ? '—'
               : (minVisiblePage - 1) * filters.limit + localIndex + 1;
           return (
-            <div className="flex h-full w-full cursor-pointer items-center justify-center text-sm">
-              {absoluteNumber}
+            <div
+              className={`-ml-[5px] h-full w-[calc(100%+9px)] cursor-pointer ${NOMOR_CELL_BOX}`}
+            >
+              <div className="flex justify-center">
+                <Checkbox
+                  checked={checkedRows.has(rowId)}
+                  onCheckedChange={() => handleRowSelect(rowId)}
+                  id={`row-checkbox-${rowId}`}
+                />
+              </div>
+              <div className="flex justify-center text-sm">
+                {absoluteNumber}
+              </div>
             </div>
           );
         }
       },
       {
-        key: 'select',
-        name: '',
-        width: 50,
+        key: 'statusaktif',
+        name: 'Status Aktif',
+        resizable: true,
+        draggable: true,
+        width: 100,
         headerCellClass: 'column-headers',
-        renderHeaderCell: () => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-            <div className="headers-cell h-[50%]"></div>
-            <div className="flex h-[50%] w-full items-center justify-center">
-              <Checkbox
-                checked={isAllSelected}
-                onCheckedChange={() => handleSelectAll()}
-                id="header-checkbox"
-                className="mb-2"
+        renderHeaderCell: (column: any) => (
+          <div
+            title="STATUS AKTIF"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
+            <div
+              className="headers-cell h-[50%] px-8"
+              onClick={() => handleSort('statusaktif')}
+              onContextMenu={(event) =>
+                setContextMenu(handleContextMenu(event))
+              }
+            >
+              <p
+                className={`text-sm ${
+                  filters.sortBy === 'statusaktif' ? 'font-bold' : 'font-normal'
+                }`}
+              >
+                Status Aktif
+              </p>
+              <div className="ml-2">
+                {filters.sortBy === 'statusaktif' &&
+                filters.sortDirection === 'asc' ? (
+                  <FaSortUp className="font-bold" />
+                ) : filters.sortBy === 'statusaktif' &&
+                  filters.sortDirection === 'desc' ? (
+                  <FaSortDown className="font-bold" />
+                ) : (
+                  <FaSort className="text-zinc-400" />
+                )}
+              </div>
+            </div>
+            <div className="relative h-[50%] w-full px-1">
+              <FilterOptions
+                columnKey={column.column.key}
+                endpoint="parameter"
+                value="id"
+                label="text"
+                filterBy={{ grp: 'STATUS AKTIF', subgrp: 'STATUS AKTIF' }}
+                selectedValue={filters.filters.statusaktif}
+                onChange={(value) =>
+                  handleFilterInputChange('statusaktif', value)
+                }
               />
             </div>
           </div>
         ),
-        renderCell: ({ row }: { row: ICabang }) => (
-          <div className="flex h-full items-center justify-center">
-            <Checkbox
-              checked={checkedRows.has(row.id)}
-              onCheckedChange={() => handleRowSelect(row.id)}
-              id={`row-checkbox-${row.id}`}
-            />
-          </div>
-        )
+        renderCell: (props: any) => {
+          const memoData = props.row.memo ? JSON.parse(props.row.memo) : null;
+          if (memoData) {
+            return (
+              <div
+                title={memoData.MEMO}
+                className="flex h-full w-full items-center justify-center py-1"
+              >
+                <div
+                  className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
+                  style={{
+                    backgroundColor: memoData.WARNA,
+                    color: memoData.WARNATULISAN,
+                    padding: '2px 6px',
+                    borderRadius: '2px',
+                    textAlign: 'left',
+                    fontWeight: '600'
+                  }}
+                >
+                  <p style={{ fontSize: '13px', color: memoData.WARNATULISAN }}>
+                    {memoData.SINGKATAN}
+                  </p>
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <div title="N/A" className="text-xs text-gray-500">
+              N/A
+            </div>
+          );
+        }
       },
       {
         key: 'kodecabang',
@@ -525,93 +626,6 @@ const GridCabang = () => {
               className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
             >
               {highlightText(cellValue, filters.search, columnFilter)}
-            </div>
-          );
-        }
-      },
-      {
-        key: 'statusaktif',
-        name: 'Status Aktif',
-        resizable: true,
-        draggable: true,
-        width: 100,
-        headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div
-            title="STATUS AKTIF"
-            className="flex h-full cursor-pointer flex-col items-center gap-1"
-          >
-            <div
-              className="headers-cell h-[50%] px-8"
-              onClick={() => handleSort('statusaktif')}
-              onContextMenu={(event) =>
-                setContextMenu(handleContextMenu(event))
-              }
-            >
-              <p
-                className={`text-sm ${
-                  filters.sortBy === 'statusaktif' ? 'font-bold' : 'font-normal'
-                }`}
-              >
-                Status Aktif
-              </p>
-              <div className="ml-2">
-                {filters.sortBy === 'statusaktif' &&
-                filters.sortDirection === 'asc' ? (
-                  <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'statusaktif' &&
-                  filters.sortDirection === 'desc' ? (
-                  <FaSortDown className="font-bold" />
-                ) : (
-                  <FaSort className="text-zinc-400" />
-                )}
-              </div>
-            </div>
-            <div className="relative h-[50%] w-full px-1">
-              <FilterOptions
-                columnKey={column.column.key}
-                endpoint="parameter"
-                value="id"
-                label="text"
-                filterBy={{ grp: 'STATUS AKTIF', subgrp: 'STATUS AKTIF' }}
-                selectedValue={filters.filters.statusaktif}
-                onChange={(value) =>
-                  handleFilterInputChange('statusaktif', value)
-                }
-              />
-            </div>
-          </div>
-        ),
-        renderCell: (props: any) => {
-          const memoData = props.row.memo ? JSON.parse(props.row.memo) : null;
-          if (memoData) {
-            return (
-              <div
-                title={memoData.MEMO}
-                className="flex h-full w-full items-center justify-center py-1"
-              >
-                <div
-                  className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
-                  style={{
-                    backgroundColor: memoData.WARNA,
-                    color: memoData.WARNATULISAN,
-                    padding: '2px 6px',
-                    borderRadius: '2px',
-                    textAlign: 'left',
-                    fontWeight: '600'
-                  }}
-                >
-                  <p style={{ fontSize: '13px', color: memoData.WARNATULISAN }}>
-                    {memoData.SINGKATAN}
-                  </p>
-                </div>
-              </div>
-            );
-          }
-
-          return (
-            <div title="N/A" className="text-xs text-gray-500">
-              N/A
             </div>
           );
         }
@@ -1580,12 +1594,23 @@ const GridCabang = () => {
         setPopOver(false);
       }
       if (mode !== 'delete') {
+        suppressRefetchRef.current = true;
         const response = await api2.get(`/redis/get/cabang-page-${pageNumber}`);
         setRows([]);
         setRows(response.data);
+        // Fokus by-id: indexOnPage dari backend bisa meleset dari urutan data
+        // yang benar-benar dimuat (mis. tie-break sort).
+        const loadedRows: ICabang[] = Array.isArray(response.data)
+          ? response.data
+          : [];
+        const focusIdx =
+          focusId != null
+            ? loadedRows.findIndex((r) => String(r.id) === String(focusId))
+            : -1;
+        const targetIndex = focusIdx >= 0 ? focusIdx : indexOnPage;
         setIsDataUpdated(true);
         setVisiblePages(fetchedPages);
-        setSelectedRow(indexOnPage);
+        setSelectedRow(targetIndex);
         setPageDataCache(
           new Map(
             Object.entries(pagedData).map(([key, value]) => [
@@ -1604,10 +1629,29 @@ const GridCabang = () => {
 
         setTimeout(() => {
           gridRef?.current?.selectCell({
-            rowIdx: indexOnPage,
+            rowIdx: targetIndex,
             idx: 1
           });
         }, 200);
+
+        // Refetch dari setCurrentPage menjalankan Row Combiner lagi setelah
+        // pendingFocusIdRef terpakai -> re-assert selama window settle.
+        if (focusId != null) {
+          [120, 320, 620].forEach((d) =>
+            setTimeout(() => {
+              pendingFocusIdRef.current = String(focusId);
+            }, d)
+          );
+          setTimeout(() => {
+            if (String(pendingFocusIdRef.current) === String(focusId)) {
+              pendingFocusIdRef.current = null;
+            }
+          }, 950);
+        }
+
+        setTimeout(() => {
+          suppressRefetchRef.current = false;
+        }, 1000);
       }
 
       setIsDataUpdated(false);
@@ -1710,7 +1754,6 @@ const GridCabang = () => {
               )
           }
         );
-        queryClient.invalidateQueries('cabangs');
       }
     } catch (error: any) {
       if (error?.response?.status !== 400) {
@@ -1746,80 +1789,36 @@ const GridCabang = () => {
     }
   };
 
+  // Export jalan di backend (job + socket); toast menampilkan progres & Download.
+  const handleExport = async () => {
+    await generateExport({
+      label: 'Export Cabang',
+      payload: {
+        search: filters.search,
+        filters: filters.filters,
+        sortBy: filters.sortBy,
+        sortDirection: filters.sortDirection
+      },
+      apiFn: generateCabangExportFn
+    });
+  };
+
+  // Cetak di backend: progres di toast, PDF dibuka di modal viewer.
   const handleReport = async () => {
-    try {
-      dispatch(setProcessing());
-      const now = new Date();
-      const pad = (n: any) => n.toString().padStart(2, '0');
-      const tglcetak = `${pad(now.getDate())}-${pad(
-        now.getMonth() + 1
-      )}-${now.getFullYear()} ${pad(now.getHours())}:${pad(
-        now.getMinutes()
-      )}:${pad(now.getSeconds())}`;
-      const { page, limit, ...filtersWithoutLimit } = filters;
-
-      const response = await getCabangFn(filtersWithoutLimit);
-      const reportRows = response.data.map((row) => ({
-        ...row,
-        judullaporan: 'Laporan Cabang',
-        usercetak: user.username,
-        tglcetak: tglcetak,
-        judul: 'PT.TRANSPORINDO AGUNG SEJAHTERA'
-      }));
-      sessionStorage.setItem(
-        'filtersWithoutLimit',
-        JSON.stringify(filtersWithoutLimit)
-      );
-      import('stimulsoft-reports-js/Scripts/stimulsoft.blockly.editor')
-        .then((module) => {
-          const { Stimulsoft } = module;
-          Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-            '/fonts/tahoma.ttf',
-            'Tahoma'
-          );
-          Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-            '/fonts/tahomabd.ttf',
-            'Tahoma'
-          );
-          Stimulsoft.Base.StiLicense.Key =
-            '6vJhGtLLLz2GNviWmUTrhSqnOItdDwjBylQzQcAOiHksEid1Z5nN/hHQewjPL/4/AvyNDbkXgG4Am2U6dyA8Ksinqp' +
-            '6agGqoHp+1KM7oJE6CKQoPaV4cFbxKeYmKyyqjF1F1hZPDg4RXFcnEaYAPj/QLdRHR5ScQUcgxpDkBVw8XpueaSFBs' +
-            'JVQs/daqfpFiipF1qfM9mtX96dlxid+K/2bKp+e5f5hJ8s2CZvvZYXJAGoeRd6iZfota7blbsgoLTeY/sMtPR2yutv' +
-            'gE9TafuTEhj0aszGipI9PgH+A/i5GfSPAQel9kPQaIQiLw4fNblFZTXvcrTUjxsx0oyGYhXslAAogi3PILS/DpymQQ' +
-            '0XskLbikFsk1hxoN5w9X+tq8WR6+T9giI03Wiqey+h8LNz6K35P2NJQ3WLn71mqOEb9YEUoKDReTzMLCA1yJoKia6Y' +
-            'JuDgUf1qamN7rRICPVd0wQpinqLYjPpgNPiVqrkGW0CQPZ2SE2tN4uFRIWw45/IITQl0v9ClCkO/gwUtwtuugegrqs' +
-            'e0EZ5j2V4a1XDmVuJaS33pAVLoUgK0M8RG72';
-
-          const report = new Stimulsoft.Report.StiReport();
-          const dataSet = new Stimulsoft.System.Data.DataSet('Data');
-
-          report.loadFile('/reports/LaporanJeniscabang.mrt');
-          report.dictionary.dataSources.clear();
-          dataSet.readJson({ data: reportRows });
-          report.regData(dataSet.dataSetName, '', dataSet);
-          report.dictionary.synchronize();
-
-          report.renderAsync(() => {
-            report.exportDocumentAsync((pdfData: any) => {
-              const pdfBlob = new Blob([new Uint8Array(pdfData)], {
-                type: 'application/pdf'
-              });
-              const pdfUrl = URL.createObjectURL(pdfBlob);
-
-              sessionStorage.setItem('pdfUrl', pdfUrl);
-
-              window.open('/reports/cabang', '_blank');
-            }, Stimulsoft.Report.StiExportFormat.Pdf);
-          });
-        })
-        .catch((error) => {
-          console.error('Failed to load Stimulsoft:', error);
-        });
-    } catch (error) {
-      dispatch(setProcessed());
-    } finally {
-      dispatch(setProcessed());
-    }
+    await generateReport({
+      label: 'Cabang',
+      payload: {
+        mrtName: 'LaporanCabang.mrt',
+        search: filters.search,
+        filters: filters.filters,
+        sortBy: filters.sortBy,
+        sortDirection: filters.sortDirection,
+        judullaporan: 'Laporan Cabang'
+      },
+      apiFn: generateCabangReportFn,
+      // Tombol Export di viewer memakai filter grid yang sama.
+      onExport: () => handleExport()
+    });
   };
 
   document.querySelectorAll('.column-headers').forEach((element) => {
@@ -1947,7 +1946,13 @@ const GridCabang = () => {
   // 1. Bulk Fetch Initialization
   useEffect(() => {
     const handleBulkFetch = async () => {
-      if (!shouldBulkFetch || !allCabang || isDataUpdated || isAfterMutation) {
+      if (
+        !shouldBulkFetch ||
+        !allCabang ||
+        isDataUpdated ||
+        isAfterMutation ||
+        suppressRefetchRef.current
+      ) {
         return;
       }
 
@@ -2013,7 +2018,12 @@ const GridCabang = () => {
 
   // 2. Pagination Fetch & Scroll Adjustment
   useEffect(() => {
-    if (shouldBulkFetch || isDataUpdated || isAfterMutation) {
+    if (
+      shouldBulkFetch ||
+      isDataUpdated ||
+      isAfterMutation ||
+      suppressRefetchRef.current
+    ) {
       return;
     }
 
@@ -2438,8 +2448,15 @@ const GridCabang = () => {
               {
                 label: 'Print',
                 icon: <FaPrint />,
+                shortcut: 'P',
                 onClick: () => handleReport(),
                 className: 'bg-cyan-500 hover:bg-cyan-700'
+              },
+              {
+                label: 'Export',
+                icon: <FaFileExport />,
+                onClick: () => handleExport(),
+                className: 'bg-green-600 hover:bg-green-700'
               }
             ]}
           />

@@ -261,5 +261,65 @@
       "created_at": 170,
       "updated_at": 170
     }
+  },
+  "GridAsalKapal-02-E0CF9E01-0ED9-2C70-8463-360B144DB2A7": {
+    "columnsOrder": [0, 1, 2, 4, 3, 5, 6, 7, 8],
+    "columnsWidth": {
+      "nomor": 40,
+      "statusaktif": 100,
+      "cabang": 150,
+      "keterangan": 102,
+      "container": 150,
+      "nominal": 150,
+      "modifiedby": 120,
+      "created_at": 170,
+      "updated_at": 170
+    }
+  },
+  "GridCabang-02-E0CF9E01-0ED9-2C70-8463-360B144DB2A7": {
+    "columnsOrder": [0, 1, 2, 3, 4, 5, 6, 7],
+    "columnsWidth": {
+      "nomor": 40,
+      "statusaktif": 100,
+      "kodecabang": 200,
+      "nama": 300,
+      "keterangan": 300,
+      "modifiedby": 150,
+      "created_at": 170,
+      "updated_at": 170
+    }
+  },
+  "GridRelasi-02-E0CF9E01-0ED9-2C70-8463-360B144DB2A7": {
+    "columnsOrder": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    "columnsWidth": {
+      "nomor": 40,
+      "statusaktif": 110,
+      "nama": 250,
+      "statusrelasi": 130,
+      "coagiro_ket": 200,
+      "coapiutang_ket": 200,
+      "coahutang_ket": 200,
+      "statustitip": 120,
+      "titipcabang": 150,
+      "alamat": 250,
+      "npwp": 170,
+      "namapajak": 200,
+      "alamatpajak": 250,
+      "modifiedby": 120,
+      "created_at": 170,
+      "updated_at": 170
+    }
+  },
+  "GridAkuntansi-02-E0CF9E01-0ED9-2C70-8463-360B144DB2A7": {
+    "columnsOrder": [0, 1, 2, 3, 4, 5, 6],
+    "columnsWidth": {
+      "nomor": 40,
+      "statusaktif": 100,
+      "nama": 200,
+      "keterangan": 70,
+      "modifiedby": 120,
+      "created_at": 170,
+      "updated_at": 170
+    }
   }
 }
