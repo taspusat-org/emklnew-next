@@ -33,7 +33,6 @@ import {
   FaTimes
 } from 'react-icons/fa';
 import { Input } from '@/components/ui/input';
-import { api, api2 } from '@/lib/utils/AxiosInstance';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { HiDocument } from 'react-icons/hi2';
 import { useDispatch } from 'react-redux';
@@ -77,10 +76,12 @@ import {
   saveGridConfig
 } from '@/lib/utils';
 import {
+  checkValidationPengembalianKasGantungFn,
   generatePengembalianKasGantungExportFn,
   generatePengembalianKasGantungReportFn,
   getPengembalianKasGantungHeaderFn
 } from '@/lib/apis/pengembaliankasgantung.api';
+import usePermissions from '@/hooks/hasPermission';
 import JsxParser from 'react-jsx-parser';
 import {
   Tooltip,
@@ -117,9 +118,26 @@ interface Filter {
   search: string;
   filters: typeof filterPengembalianKasGantung;
   sortBy: string;
-  isreload: boolean;
   sortDirection: 'asc' | 'desc';
 }
+
+// Nilai kosong form. Dipakai saat Add supaya tidak ada nilai bukti
+// sebelumnya (kas/bank, relasi, rincian) yang terbawa ke bukti baru.
+const EMPTY_FORM_VALUES: PengembalianKasGantungHeaderInput = {
+  nobukti: '',
+  tglbukti: '',
+  keterangan: null,
+  bank_id: '',
+  bank_nama: null,
+  penerimaan_nobukti: null,
+  coakasmasuk: null,
+  coakasmasuk_nama: null,
+  relasi_id: null,
+  relasi_nama: null,
+  alatbayar_id: null,
+  alatbayar_nama: null,
+  details: []
+};
 
 // Kolom 'nomor' menggabungkan checkbox + nomor baris, jadi header dan body
 // harus dibagi dua dengan pembagi di titik yang sama. Lebar/offset kotaknya
@@ -139,7 +157,6 @@ const GridPengembalianKasGantung = () => {
   const [addFormKey, setAddFormKey] = useState<number>(0);
 
   const [isTransitioning, setIsTransitioning] = useState(false);
-  const [isAfterMutation, setIsAfterMutation] = useState(false);
   const [shouldBulkFetch, setShouldBulkFetch] = useState(true);
   const scrollPositionRef = useRef<number>(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -182,7 +199,6 @@ const GridPengembalianKasGantung = () => {
   } = useUpdatePengembalianKasGantung();
   const [currentPage, setCurrentPage] = useState(1);
   const [inputValue, setInputValue] = useState<string>('');
-  const [hasMore, setHasMore] = useState(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const lastDispatchedId = useRef<string | null>(null);
   const headerClearedRef = useRef(false);
@@ -214,6 +230,7 @@ const GridPengembalianKasGantung = () => {
   const [checkedRows, setCheckedRows] = useState<Set<string>>(new Set());
   const [isAllSelected, setIsAllSelected] = useState(false);
   const { alert } = useAlert();
+  const { hasPermission, loading: loadingPermission } = usePermissions();
   const { user } = useSelector((state: RootState) => state.auth);
   const selectedRowRef = useRef<number>(0);
   useEffect(() => {
@@ -272,20 +289,7 @@ const GridPengembalianKasGantung = () => {
         ? undefined
         : zodResolver(pengembalianKasGantungHeaderSchema),
     mode: 'onSubmit',
-    defaultValues: {
-      nobukti: '',
-      tglbukti: '',
-      keterangan: null,
-      bank_id: '',
-      bank_nama: null,
-      penerimaan_nobukti: null,
-      coakasmasuk: null,
-      coakasmasuk_nama: null,
-      relasi_id: null,
-      relasi_nama: null,
-      alatbayar_id: null,
-      details: []
-    }
+    defaultValues: EMPTY_FORM_VALUES
   });
   const {
     setFocus,
@@ -301,13 +305,11 @@ const GridPengembalianKasGantung = () => {
       tglDari: committed.tglDari,
       tglSampai: committed.tglSampai
     },
-    isreload: true, // Set true untuk first load
     search: '',
     sortBy: 'nobukti',
     sortDirection: 'asc'
   });
   const gridRef = useRef<DataGridHandle>(null);
-  const [prevFilters, setPrevFilters] = useState<Filter>(filters);
   const effectiveLimit = shouldBulkFetch ? filters.limit * 5 : filters.limit;
   const inputColRefs = useRef<{ [key: string]: HTMLInputElement | null }>({});
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -1303,8 +1305,7 @@ const GridPengembalianKasGantung = () => {
         tglSampai: prev.filters.tglSampai
       },
       search: searchValue,
-      page: 1,
-      isreload: false // Tambahkan ini
+      page: 1
     }));
 
     setCheckedRows(new Set());
@@ -1924,35 +1925,12 @@ const GridPengembalianKasGantung = () => {
     ]
   );
 
-  // Cache default STATUS AKTIF ("AKTIF") supaya tidak fetch berulang.
-  const statusAktifDefaultRef = useRef<{ id: string; text: string } | null>(
-    null
-  );
-
-  const resetAddForm = async () => {
-    const currentDate = new Date(); // Dapatkan tanggal sekarang
-    let aktif = statusAktifDefaultRef.current;
-    if (!aktif) {
-      try {
-        const res = await api2.get('/parameter', {
-          params: { grp: 'status aktif' }
-        });
-        const params: any[] = res?.data?.data ?? res?.data ?? [];
-        const row =
-          params.find((p) => p?.default === 'YA') ??
-          params.find((p) => String(p?.text).toUpperCase() === 'AKTIF');
-        aktif = row
-          ? { id: String(row.id), text: row.text ?? 'AKTIF' }
-          : { id: '', text: '' };
-        statusAktifDefaultRef.current = aktif;
-      } catch (e) {
-        console.error('Gagal mengambil default STATUS AKTIF:', e);
-        aktif = { id: '', text: '' };
-      }
-    }
+  // Form Add: kosong, tanggal hari ini. Pengembalian kas gantung tidak punya
+  // kolom status, jadi tidak ada default parameter yang perlu diambil.
+  const resetAddForm = () => {
     forms.reset({
-      keterangan: '',
-      tglbukti: formatDateToDDMMYYYY(currentDate)
+      ...EMPTY_FORM_VALUES,
+      tglbukti: formatDateToDDMMYYYY(new Date())
     });
   };
 
@@ -1972,12 +1950,9 @@ const GridPengembalianKasGantung = () => {
     pendingFocusIdRef.current = focusId ?? null;
     try {
       if (keepOpenModal) {
-        // SAVE & ADD: reset form (set default STATUS AKTIF = "AKTIF") lalu
-        // remount modal via addFormKey agar semua LookUp re-init dari nilai
-        // form. JANGAN dispatch setClearLookup di sini: pada mount, effect
-        // clearLookup berjalan SETELAH init sehingga malah mengosongkan
-        // tampilan status aktif yang baru di-set.
-        await resetAddForm();
+        // SAVE & ADD (tombolnya disembunyikan form ini, cabang ini cadangan):
+        // reset form lalu remount modal via addFormKey.
+        resetAddForm();
         setAddFormKey((k) => k + 1);
         setPopOver(true);
       } else {
@@ -1992,19 +1967,13 @@ const GridPengembalianKasGantung = () => {
         // baris 1"). Dibuka lagi via setTimeout di bawah.
         suppressRefetchRef.current = true;
 
-        // KONTRAK BACKEND (sama seperti alatbayar): endpoint mengembalikan
-        // { itemIndex (index DALAM window), fetchedPages, pagedData, pageNumber }
-        // dan menyimpan window-nya di redis per halaman
-        // (`groupbiayaextra-page-<n>`), jadi window tidak perlu dirakit ulang
-        // di sini.
-        const response = await api2.get(
-          `/redis/get/pengembaliankasgantungheader-page-${pageNumber}`
+        // Jendela halaman di sekitar baris yang disimpan dikirim backend di
+        // respons create/update (pagedData), urut sesuai fetchedPages; tidak
+        // ada lagi bacaan redis. itemIndex dihitung terhadap gabungan halaman
+        // itu.
+        const loadedRows: PengembalianKasGantungHeader[] = fetchedPages.flatMap(
+          (page) => pagedData[page] ?? []
         );
-        const loadedRows: PengembalianKasGantungHeader[] = Array.isArray(
-          response.data
-        )
-          ? response.data
-          : [];
 
         // Fokus BERDASARKAN ID baris, bukan indexOnPage dari backend. Setelah
         // edit, posisi baris di window yang dimuat bisa berbeda dari hitungan
@@ -2254,20 +2223,95 @@ const GridPengembalianKasGantung = () => {
     });
   };
 
-  const handleEdit = () => {
-    if (!hasSelectedRow) {
-      alertNoSelectedRow();
-      return;
+  /**
+   * Cek ke backend sebelum form Edit/Delete dibuka. EDIT sekaligus mengambil
+   * kunci edit (5 menit); bukti (atau bukti penerimaannya) yang sedang diedit
+   * pengguna lain ditolak dengan pesan dari backend. Backend mengecek ulang
+   * saat simpan/hapus (409), jadi ini hanya supaya user tahu lebih awal.
+   */
+  const lolosCekValidasi = async (
+    aksi: 'EDIT' | 'DELETE',
+    id: string
+  ): Promise<boolean> => {
+    try {
+      dispatch(setProcessing());
+      const result = await checkValidationPengembalianKasGantungFn({
+        aksi,
+        value: id
+      });
+      if (result?.status === 'failed') {
+        alert({
+          title: result.message,
+          variant: 'danger',
+          submitText: 'OK'
+        });
+        return false;
+      }
+      return true;
+    } catch (error: any) {
+      const message = error?.response?.data?.message;
+      alert({
+        title:
+          typeof message === 'string' && message.trim()
+            ? message
+            : 'GAGAL MEMERIKSA DATA PENGEMBALIAN KAS GANTUNG',
+        variant: 'danger',
+        submitText: 'OK'
+      });
+      return false;
+    } finally {
+      dispatch(setProcessed());
     }
-    setPopOver(true);
-    setMode('edit');
   };
 
-  const handleDelete = () => {
+  /**
+   * Isi form dari baris grid SEBELUM modal dibuka: LookUp membaca lookupNama
+   * sekali saat mount. Semua field header diisi (dulu hanya
+   * nobukti/tglbukti/keterangan lewat effect, sehingga KAS/BANK kosong saat
+   * edit); nama tampilan dari kolom `*_text` view. Rincian diisi form sendiri
+   * dari grid kas gantung. Dipanggil di handler, bukan effect, supaya refetch
+   * grid saat modal terbuka tidak menimpa isian user.
+   */
+  const fillForm = (rowData: PengembalianKasGantungHeader) => {
+    forms.reset({
+      ...EMPTY_FORM_VALUES,
+      nobukti: rowData.nobukti,
+      tglbukti: rowData.tglbukti,
+      keterangan: rowData.keterangan ?? '',
+      bank_id: rowData.bank_id ?? '',
+      bank_nama: rowData.bank_text ?? null,
+      penerimaan_nobukti: rowData.penerimaan_nobukti ?? null,
+      coakasmasuk: rowData.coakasmasuk ?? null,
+      coakasmasuk_nama: rowData.coakasmasuk_text ?? null,
+      relasi_id: rowData.relasi_id ?? null,
+      relasi_nama: rowData.relasi_text ?? null,
+      alatbayar_id: rowData.alatbayar_id ?? null,
+      alatbayar_nama: rowData.alatbayar_text ?? null
+    });
+  };
+
+  const handleEdit = async () => {
     if (!hasSelectedRow) {
       alertNoSelectedRow();
       return;
     }
+    const rowData = rows[selectedRow];
+    if (!(await lolosCekValidasi('EDIT', String(rowData.id)))) return;
+    clearError();
+    fillForm(rowData);
+    setMode('edit');
+    setPopOver(true);
+  };
+
+  const handleDelete = async () => {
+    if (!hasSelectedRow) {
+      alertNoSelectedRow();
+      return;
+    }
+    const rowData = rows[selectedRow];
+    if (!(await lolosCekValidasi('DELETE', String(rowData.id)))) return;
+    clearError();
+    fillForm(rowData);
     setMode('delete');
     setPopOver(true);
   };
@@ -2277,6 +2321,8 @@ const GridPengembalianKasGantung = () => {
       alertNoSelectedRow();
       return;
     }
+    clearError();
+    fillForm(rows[selectedRow]);
     setMode('view');
     setPopOver(true);
   };
@@ -2390,16 +2436,13 @@ const GridPengembalianKasGantung = () => {
     forms.reset();
   };
 
-  const handleAdd = async () => {
-    try {
-      setMode('add');
-      // Fetch default AKTIF lalu reset SEBELUM buka modal, supaya lookupNama
-      // (non-reaktif) sudah terisi saat LookUp pertama kali mount.
-      await resetAddForm();
-      setPopOver(true);
-    } catch (error) {
-      console.error('Error add group biaya extra:', error);
-    }
+  const handleAdd = () => {
+    clearError();
+    setMode('add');
+    // Reset SEBELUM buka modal, supaya lookupNama (non-reaktif) sudah kosong
+    // saat LookUp pertama kali mount.
+    resetAddForm();
+    setPopOver(true);
   };
 
   const prefetchPages = useCallback(
@@ -2556,7 +2599,6 @@ const GridPengembalianKasGantung = () => {
         !shouldBulkFetch ||
         !allData ||
         isDataUpdated ||
-        isAfterMutation ||
         // Selama settle pasca-mutasi (add/edit), jangan biarkan hasil refetch
         // membangun ulang cache — kalau tidak, Row Combiner jalan lagi setelah
         // pendingFocusIdRef dikonsumsi & fokus loncat ke baris 1. Effect #2
@@ -2586,7 +2628,6 @@ const GridPengembalianKasGantung = () => {
         setSelectedRow(0);
         selectedRowRef.current = 0;
         setTotalPages(1);
-        setHasMore(false);
         setShouldBulkFetch(false);
         setIsFirstLoad(false);
         setIsFetching(false);
@@ -2615,7 +2656,6 @@ const GridPengembalianKasGantung = () => {
       const totalPgs = Math.ceil(totalItems / filters.limit) || 1;
 
       setTotalPages(totalPgs);
-      setHasMore(bulkData.length === filters.limit * WINDOW_SIZE);
       setShouldBulkFetch(false);
       setIsFirstLoad(false);
       setIsFetching(false);
@@ -2638,23 +2678,11 @@ const GridPengembalianKasGantung = () => {
       }
     };
     handleBulkFetch();
-  }, [
-    allData,
-    shouldBulkFetch,
-    isDataUpdated,
-    isAfterMutation,
-    filters.limit,
-    bulkStartPage
-  ]);
+  }, [allData, shouldBulkFetch, isDataUpdated, filters.limit, bulkStartPage]);
 
   // 2. Pagination Fetch & Scroll Adjustment
   useEffect(() => {
-    if (
-      shouldBulkFetch ||
-      isDataUpdated ||
-      isAfterMutation ||
-      suppressRefetchRef.current
-    ) {
+    if (shouldBulkFetch || isDataUpdated || suppressRefetchRef.current) {
       return;
     }
 
@@ -2707,9 +2735,6 @@ const GridPengembalianKasGantung = () => {
       setTotalPages(allData.pagination.totalPages);
     }
 
-    setHasMore(newRows.length === filters.limit);
-    setPrevFilters(filters);
-
     setTimeout(() => {
       setIsTransitioning(false);
       setIsFetching(false);
@@ -2731,14 +2756,7 @@ const GridPengembalianKasGantung = () => {
         setTimeout(() => prefetchPages(pagesToPrefetch), 200);
       }
     }, 100);
-  }, [
-    allData,
-    currentPage,
-    filters,
-    isDataUpdated,
-    shouldBulkFetch,
-    isAfterMutation
-  ]);
+  }, [allData, currentPage, filters, isDataUpdated, shouldBulkFetch]);
 
   // 3. Row Combiner (Mapping cache to rows state)
   useEffect(() => {
@@ -2994,27 +3012,6 @@ const GridPengembalianKasGantung = () => {
   }, [isTransitioning, isFetching]);
 
   useEffect(() => {
-    const rowData = rows[selectedRow];
-    if (rowData && mode !== 'add') {
-      forms.setValue('nobukti', rowData.nobukti);
-      forms.setValue('tglbukti', rowData.tglbukti);
-      forms.setValue('keterangan', rowData.keterangan ?? '');
-      // Saat form pertama kali di-render
-      forms.setValue('details', []); // Menyiapkan details sebagai array kosong jika belum ada
-    } else if (rows.length === 0 && mode !== 'add') {
-      // Grid kosong: buang sisa nilai baris terakhir supaya tidak ada bukti
-      // "hantu" yang menempel di form.
-      forms.setValue('nobukti', '');
-      forms.setValue('keterangan', '');
-      forms.setValue('details', []);
-      forms.setValue('tglbukti', formatDateToDDMMYYYY(new Date()));
-    } else {
-      const currentDate = new Date(); // Dapatkan tanggal sekarang
-      forms.setValue('tglbukti', formatDateToDDMMYYYY(currentDate));
-    }
-  }, [forms, selectedRow, rows, mode]);
-
-  useEffect(() => {
     // Initialize the refs based on columns dynamically
     columns.forEach((col) => {
       if (!inputColRefs.current[col.key]) {
@@ -3172,6 +3169,22 @@ const GridPengembalianKasGantung = () => {
             onDelete={handleDelete}
             onView={handleView}
             onEdit={handleEdit}
+            disableAdd={
+              loadingPermission ||
+              !hasPermission('PENGEMBALIAN-KAS-GANTUNG', 'POST')
+            }
+            disableEdit={
+              loadingPermission ||
+              !hasPermission('PENGEMBALIAN-KAS-GANTUNG', 'PUT')
+            }
+            disableDelete={
+              loadingPermission ||
+              !hasPermission('PENGEMBALIAN-KAS-GANTUNG', 'DELETE')
+            }
+            disableView={
+              loadingPermission ||
+              !hasPermission('PENGEMBALIAN-KAS-GANTUNG', 'GET')
+            }
             rowsLength={rows.length}
             totalItems={allData ? allData.pagination.totalItems : 0}
             startRow={startRow}

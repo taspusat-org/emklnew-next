@@ -1,8 +1,17 @@
 import { IMeta } from './error.type';
 
+/**
+ * Satu baris grid header = satu kelompok status job (tanggal + jenis order +
+ * jenis status). `id` adalah kunci kelompok 'YYYY-MM-DD|<jenisorder_id>|<statusjob>',
+ * bukan id baris tabel; semua id referensi berupa teks (uuid), bukan angka.
+ */
 export interface statusJob {
-  tglstatus: string;
-  id: number | string;
+  id: string;
+  tglstatus: string; // DD-MM-YYYY
+  jenisorder_id: string;
+  jenisorder_nama: string | null;
+  statusjob: string;
+  statusjob_nama: string | null;
 }
 
 export interface IAllStatusJob {
@@ -11,20 +20,23 @@ export interface IAllStatusJob {
   pagination: IMeta;
 }
 
+/** Satu job (baris tabel `statusjob`) di dalam kelompok. */
 export interface StatusJobMasukGudang {
+  id: string;
   tglstatus: string;
-  id: number | string;
-  job: number | null;
+  statusjob: string | null;
+  statusjob_nama: string | null;
+  job: string | null;
   job_nama: string | null;
-  jenisorderan_id: number | null;
+  jenisorder_id: string | null;
   jenisorder_nama: string | null;
   tglorder: string | null;
   nocontainer: string | null;
   noseal: string | null;
-  shipper_id: number | null;
+  shipper_id: string | null;
   shipper_nama: string | null;
   nosp: string | null;
-  lokasistuffing: number | null;
+  lokasistuffing: string | null;
   lokasistuffing_nama: string | null;
   keterangan: string | null;
   modifiedby: string | null;
@@ -40,11 +52,13 @@ export interface IAllStatusJobMasukGudang {
 }
 
 export interface IErrorResponse {
-  message: string;
+  // Array issue zod (400 validasi) atau teks (409/404/500).
+  message: string | { path?: (string | number)[]; message: string }[];
   errors: Record<string, string[]>;
   statusCode: number;
 }
 
+/** Filter grid header; key-nya sama dengan yang dibaca backend. */
 export const filterStatusJob = {
   tglstatus: '',
   jenisOrderan: '',
@@ -53,9 +67,9 @@ export const filterStatusJob = {
   tglSampai: ''
 };
 
+/** Filter grid detail; key `*_text` dipetakan backend ke kolom view. */
 export const filterStatusJobMasukGudang = {
   job_text: '',
-  // jenisorder_text: '',
   tglorder: '',
   nocontainer: '',
   noseal: '',
@@ -63,11 +77,6 @@ export const filterStatusJobMasukGudang = {
   nosp: '',
   lokasistuffing_text: '',
   keterangan: '',
-  // modifiedby: '',
-  // created_at: '',
-  // updated_at: '',
-  // tglDari: '',
-  // tglSampai: '',
   jenisOrderan: '',
   jenisStatusJob: ''
 };

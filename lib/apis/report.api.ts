@@ -420,6 +420,36 @@ export const generatePanjarHeaderExportFn = async (
   return response.data;
 };
 
+/**
+ * Satu kelompok status job yang dicetak/diekspor: tanggal (DD-MM-YYYY) + id
+ * jenis order + id jenis status. Filter kolom/search/sort grid detail ikut
+ * dikirim supaya laporan sama dengan yang tampil.
+ */
+export interface StatusJobGroupPayload extends ExportJobPayload {
+  tglstatus: string;
+  jenisorder_id: string;
+  statusjob: string;
+}
+
+export interface StatusJobReportPayload extends StatusJobGroupPayload {
+  mrtName: string;
+  judullaporan?: string;
+}
+
+export const generateStatusJobReportFn = async (
+  payload: StatusJobReportPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/statusjob/report', payload);
+  return response.data;
+};
+
+export const generateStatusJobExportFn = async (
+  payload: StatusJobGroupPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/statusjob/export', payload);
+  return response.data;
+};
+
 export const generateBlHeaderExportFn = async (
   payload: ExportJobPayload
 ): Promise<ReportJobResponse> => {

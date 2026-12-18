@@ -21,7 +21,7 @@ export type PageFilter = {
   penerimaanEmklNama: string;
   jenisOrderan: string;
   jenisOrderanNama: string;
-  jenisStatusJob: number | null;
+  jenisStatusJob: string | null;
   jenisStatusJobNama: string;
   biayaEmkl: number | null;
   biayaEmklNama: string;
@@ -43,7 +43,7 @@ type FilterSliceState = {
   selectedPenerimaanEmklNama: string;
   selectedJenisOrderan: string;
   selectedJenisOrderanNama: string;
-  selectedJenisStatusJob: number | null;
+  selectedJenisStatusJob: string | null;
   selectedJenisStatusJobNama: string;
   selectedBiayaEmkl: number | null;
   selectedBiayaEmklNama: string;
@@ -215,7 +215,7 @@ const filterSlice = createSlice({
       state.selectedJenisOrderanNama = action.payload;
       state.pending.jenisOrderanNama = action.payload;
     },
-    setSelectedJenisStatusJob(state, action: PayloadAction<number | null>) {
+    setSelectedJenisStatusJob(state, action: PayloadAction<string | null>) {
       state.selectedJenisStatusJob = action.payload;
       state.pending.jenisStatusJob = action.payload;
     },

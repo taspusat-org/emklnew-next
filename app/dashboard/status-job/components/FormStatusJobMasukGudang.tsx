@@ -14,12 +14,8 @@ import DataGrid, { Column, DataGridHandle } from 'react-data-grid';
 import InputDatePicker from '@/components/custom-ui/InputDatePicker';
 import { setSubmitClicked } from '@/lib/store/lookupSlice/lookupSlice';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { JENISORDERMUATAN, statusJobMasukGudang } from '@/constants/statusjob';
 import { useGetAllStatusJobMasukGudangByTglStatus } from '@/lib/server/useStatusJob';
-import {
-  filterStatusJobMasukGudang,
-  StatusJobMasukGudang
-} from '@/lib/types/statusJob.type';
+import { StatusJobMasukGudang } from '@/lib/types/statusJob.type';
 import FormLabel, {
   Form,
   FormControl,
@@ -33,18 +29,21 @@ import { cancelPreviousRequest } from '@/lib/utils';
 import { EmptyRowsRenderer } from '@/components/EmptyRows';
 import { useShiftHorizontalScroll } from '@/hooks/use-shift-horizontal-scroll';
 
-interface Filter {
-  page: number;
-  limit: number;
-  search: string;
-  filters: typeof filterStatusJobMasukGudang;
-  sortBy: string;
-  sortDirection: 'asc' | 'desc';
-}
-interface ApiResponse {
-  type: string;
-  data: any; // Define a more specific type for data if possible
-}
+/** Baris kosong untuk job baru; id kosong = baris baru di backend. */
+const blankRow = (): Partial<StatusJobMasukGudang> & { isNew: boolean } => ({
+  id: '',
+  job: '',
+  job_nama: '',
+  tglorder: '',
+  nocontainer: '',
+  noseal: '',
+  shipper_id: '',
+  shipper_nama: '',
+  lokasistuffing: '',
+  lokasistuffing_nama: '',
+  keterangan: '',
+  isNew: true
+});
 
 const FormStatusJobMasukGudang = ({
   popOver,
@@ -87,36 +86,32 @@ const FormStatusJobMasukGudang = ({
   const abortControllerRef = useRef<AbortController | null>(null); // AbortController untuk cancel request
   const openName = useSelector((state: RootState) => state.lookup.openName);
   const headerData = useSelector((state: RootState) => state.header.headerData);
-  const { selectedJenisOrderan, selectedJenisStatusJob } = useSelector(
-    (state: RootState) => state.filter
-  );
+  // Id teks (uuid) jenis orderan; saat add mengikuti isian form, saat
+  // edit/view/delete mengikuti kelompok yang dibuka.
+  const jenisOrderanId = String(forms.watch('jenisorder_id') ?? '');
   const fmt = (date: Date) =>
     `${String(date.getDate()).padStart(2, '0')}-${String(
       date.getMonth() + 1
     ).padStart(2, '0')}-${date.getFullYear()}`;
 
-  const [filters, setFilters] = useState<Filter>({
-    page: 1,
-    limit: 30,
-    filters: {
-      ...filterStatusJobMasukGudang,
-      jenisOrderan: String(selectedJenisOrderan),
-      jenisStatusJob: String(selectedJenisStatusJob)
-    },
+  // Seluruh job kelompok (tanpa page/limit): form edit menyinkronkan penuh,
+  // jadi baris yang tidak ikut termuat akan ikut terhapus saat disimpan.
+  const detailParams = {
     search: '',
-    sortBy: 'tglstatus',
-    sortDirection: 'asc'
-  });
+    sortBy: 'job_text',
+    sortDirection: 'asc',
+    filters: {
+      jenisOrderan: String(headerData?.jenisorder_id ?? ''),
+      jenisStatusJob: String(headerData?.statusjob ?? '')
+    }
+  };
 
-  const {
-    data: allDataDetail,
-    isLoading: isLoading,
-    refetch
-  } = useGetAllStatusJobMasukGudangByTglStatus(
-    headerData?.tglstatus ?? '',
-    { ...filters, page: 1 },
-    abortControllerRef.current?.signal
-  );
+  const { data: allDataDetail, refetch } =
+    useGetAllStatusJobMasukGudangByTglStatus(
+      headerData?.tglstatus ?? '',
+      detailParams,
+      abortControllerRef.current?.signal
+    );
 
   const lookupOrderan = [
     {
@@ -133,7 +128,7 @@ const FormStatusJobMasukGudang = ({
       required: true,
       selectedRequired: false,
       disabled: mode === 'view' || mode === 'delete' ? true : false,
-      endpoint: `orderanheader?jenisOrderan=${selectedJenisOrderan}`,
+      endpoint: `orderanheader?jenisOrderan=${jenisOrderanId}`,
       singleColumn: false,
       pageSize: 20,
       postData: 'nobukti',
@@ -191,21 +186,24 @@ const FormStatusJobMasukGudang = ({
     }
   ];
 
+  /**
+   * Sel NO CONTAINER / NO SEAL adalah LookUp yang me-resolve teks awalnya
+   * (`lookupNama`) ke baris aslinya di latar belakang lalu memanggil
+   * onSelectRow/lookupValue — mis. saat form Edit dibuka atau sesudah NO JOB
+   * dipilih. Baris pertama yang cocok bisa job LAIN berkontainer/seal sama,
+   * dan menimpa job di baris. Pilihan yang teksnya sama dengan isi sel saat ini
+   * bukan pilihan user, jadi diabaikan.
+   */
+  const sameText = (a: unknown, b: unknown) =>
+    String(a ?? '')
+      .trim()
+      .toUpperCase() ===
+    String(b ?? '')
+      .trim()
+      .toUpperCase();
+
   const addRow = () => {
-    const newRow: Partial<StatusJobMasukGudang> & { isNew: boolean } = {
-      id: 0, // Placeholder ID
-      job: 0,
-      job_nama: '',
-      tglorder: '',
-      nocontainer: '',
-      noseal: '',
-      shipper_id: 0,
-      shipper_nama: '',
-      lokasistuffing_id: 0,
-      lokasistuffing_nama: '',
-      keterangan: '',
-      isNew: true
-    };
+    const newRow = blankRow();
 
     setRows((prevRows) => [
       ...prevRows.slice(0, prevRows.length - 1),
@@ -220,23 +218,7 @@ const FormStatusJobMasukGudang = ({
       if (remaining.some((row) => row.id !== 'add_row')) return remaining;
 
       // detail tidak boleh kosong, sisakan 1 baris default
-      return [
-        {
-          id: 0,
-          job: 0,
-          job_nama: '',
-          tglorder: '',
-          nocontainer: '',
-          noseal: '',
-          shipper_id: 0,
-          shipper_nama: '',
-          lokasistuffing: 0,
-          lokasistuffing_nama: '',
-          keterangan: '',
-          isNew: true
-        },
-        ...remaining
-      ];
+      return [blankRow(), ...remaining];
     });
   };
 
@@ -290,20 +272,7 @@ const FormStatusJobMasukGudang = ({
 
       // Pastikan array cukup panjang
       while (updatedData.length <= maxIndex) {
-        updatedData.push({
-          id: 0,
-          job: 0,
-          job_nama: '',
-          tglorder: '',
-          nocontainer: '',
-          noseal: '',
-          shipper_id: 0,
-          shipper_nama: '',
-          lokasistuffing_id: 0,
-          lokasistuffing_nama: '',
-          keterangan: '',
-          isNew: true
-        });
+        updatedData.push(blankRow());
       }
 
       // Apply semua updates
@@ -359,10 +328,7 @@ const FormStatusJobMasukGudang = ({
             );
           }
 
-          // Otherwise, render the delete button for rows with data
-          const rowIndex = rows.findIndex(
-            (row) => Number(row.id) === Number(props.row.id)
-          );
+          // Selain itu: tombol hapus baris untuk baris berisi data
           return (
             <div className="m-0 flex h-full w-full cursor-pointer items-center justify-center p-0 text-xs">
               <button
@@ -444,7 +410,7 @@ const FormStatusJobMasukGudang = ({
                           {
                             index: targetRowIdx,
                             field: 'job',
-                            value: Number(val.id)
+                            value: String(val.id)
                           },
                           {
                             index: targetRowIdx,
@@ -469,7 +435,7 @@ const FormStatusJobMasukGudang = ({
                           {
                             index: targetRowIdx,
                             field: 'shipper_id',
-                            value: Number(val?.shipper_id) || 0
+                            value: String(val?.shipper_id ?? '')
                           },
                           {
                             index: targetRowIdx,
@@ -479,7 +445,7 @@ const FormStatusJobMasukGudang = ({
                           {
                             index: targetRowIdx,
                             field: 'lokasistuffing',
-                            value: Number(val?.lokasistuffing) || 0
+                            value: String(val?.lokasistuffing ?? '')
                           },
                           {
                             index: targetRowIdx,
@@ -493,7 +459,7 @@ const FormStatusJobMasukGudang = ({
                       handleMultipleInputChange(allUpdates);
                     }}
                     lookupValue={(id) => {
-                      handleInputChange(props.rowIdx, 'job', id);
+                      handleInputChange(props.rowIdx, 'job', id ?? '');
                     }}
                     notIn={{
                       nobukti: [
@@ -533,7 +499,7 @@ const FormStatusJobMasukGudang = ({
                       handleInputChange(
                         props.rowIdx,
                         'shipper_id',
-                        Number(val?.shipper_id)
+                        String(val?.shipper_id ?? '')
                       );
                       handleInputChange(
                         props.rowIdx,
@@ -543,7 +509,7 @@ const FormStatusJobMasukGudang = ({
                       handleInputChange(
                         props.rowIdx,
                         'lokasistuffing',
-                        Number(val?.lokasistuffing)
+                        String(val?.lokasistuffing ?? '')
                       );
                       handleInputChange(
                         props.rowIdx,
@@ -556,9 +522,9 @@ const FormStatusJobMasukGudang = ({
                       handleInputChange(props.rowIdx, 'tglorder', '');
                       handleInputChange(props.rowIdx, 'nocontainer', '');
                       handleInputChange(props.rowIdx, 'noseal', '');
-                      handleInputChange(props.rowIdx, 'shipper_id', 0);
+                      handleInputChange(props.rowIdx, 'shipper_id', '');
                       handleInputChange(props.rowIdx, 'shipper_nama', '');
-                      handleInputChange(props.rowIdx, 'lokasistuffing', 0);
+                      handleInputChange(props.rowIdx, 'lokasistuffing', '');
                       handleInputChange(
                         props.rowIdx,
                         'lokasistuffing_nama',
@@ -568,7 +534,7 @@ const FormStatusJobMasukGudang = ({
                     lookupNama={
                       props.row.job_nama ? String(props.row.job_nama) : ''
                     }
-                    inputLookupValue={Number(props.row.job_id)}
+                    inputLookupValue={String(props.row.job ?? '')}
                   />
                 ))}
           </div>
@@ -641,7 +607,7 @@ const FormStatusJobMasukGudang = ({
               .map((row) => row?.job_nama)
           ];
           const jsonString = JSON.stringify({ nobukti });
-          const endpoint = `orderanheader?jenisOrderan=${selectedJenisOrderan}&notIn=${jsonString}`;
+          const endpoint = `orderanheader?jenisOrderan=${jenisOrderanId}&notIn=${jsonString}`;
 
           return (
             <div className="m-0 flex h-full w-full cursor-pointer items-center p-0 text-xs">
@@ -687,6 +653,8 @@ const FormStatusJobMasukGudang = ({
                         ); // Use props.rowIdx to get the correct index
                       }}
                       onSelectRow={(val) => {
+                        if (sameText(val?.nocontainer, props.row.nocontainer))
+                          return;
                         handleInputChange(
                           props.rowIdx,
                           'job_nama',
@@ -706,7 +674,7 @@ const FormStatusJobMasukGudang = ({
                         handleInputChange(
                           props.rowIdx,
                           'shipper_id',
-                          Number(val?.shipper_id)
+                          String(val?.shipper_id ?? '')
                         );
                         handleInputChange(
                           props.rowIdx,
@@ -716,7 +684,7 @@ const FormStatusJobMasukGudang = ({
                         handleInputChange(
                           props.rowIdx,
                           'lokasistuffing',
-                          Number(val?.lokasistuffing)
+                          String(val?.lokasistuffing ?? '')
                         );
                         handleInputChange(
                           props.rowIdx,
@@ -729,9 +697,9 @@ const FormStatusJobMasukGudang = ({
                         handleInputChange(props.rowIdx, 'tglorder', '');
                         // handleInputChange(props.rowIdx, 'nocontainer', '');
                         handleInputChange(props.rowIdx, 'noseal', '');
-                        handleInputChange(props.rowIdx, 'shipper_id', 0);
+                        handleInputChange(props.rowIdx, 'shipper_id', '');
                         handleInputChange(props.rowIdx, 'shipper_nama', '');
-                        handleInputChange(props.rowIdx, 'lokasistuffing', 0);
+                        handleInputChange(props.rowIdx, 'lokasistuffing', '');
                         handleInputChange(
                           props.rowIdx,
                           'lokasistuffing_nama',
@@ -785,7 +753,7 @@ const FormStatusJobMasukGudang = ({
               .map((row) => row?.job_nama)
           ];
           const jsonString = JSON.stringify({ nobukti });
-          const endpoint = `orderanheader?jenisOrderan=${selectedJenisOrderan}&notIn=${jsonString}`;
+          const endpoint = `orderanheader?jenisOrderan=${jenisOrderanId}&notIn=${jsonString}`;
 
           return (
             <div className="m-0 flex h-full w-full cursor-pointer items-center p-0 text-xs">
@@ -818,9 +786,25 @@ const FormStatusJobMasukGudang = ({
                       dataSortDirection="desc"
                       label={`ORDERAN ${props.rowIdx}`} // Ensure you use row.id or rowIdx for unique labeling
                       lookupValue={(id) => {
-                        handleInputChange(props.rowIdx, 'job', id); // Use props.rowIdx to get the correct index
+                        // Pengisian job dilakukan di onSelectRow (supaya resolve
+                        // otomatis tidak menimpa job); di sini hanya pengosongan.
+                        if (id === null || id === undefined || id === '') {
+                          handleInputChange(props.rowIdx, 'job', '');
+                        }
                       }}
                       onSelectRow={(val) => {
+                        if (
+                          sameText(val?.noseal, props.row.noseal) &&
+                          sameText(val?.nocontainer, props.row.nocontainer)
+                        )
+                          return;
+                        if (val?.id) {
+                          handleInputChange(
+                            props.rowIdx,
+                            'job',
+                            String(val.id)
+                          );
+                        }
                         handleInputChange(
                           props.rowIdx,
                           'job_nama',
@@ -840,7 +824,7 @@ const FormStatusJobMasukGudang = ({
                         handleInputChange(
                           props.rowIdx,
                           'shipper_id',
-                          Number(val?.shipper_id)
+                          String(val?.shipper_id ?? '')
                         );
                         handleInputChange(
                           props.rowIdx,
@@ -850,7 +834,7 @@ const FormStatusJobMasukGudang = ({
                         handleInputChange(
                           props.rowIdx,
                           'lokasistuffing',
-                          Number(val?.lokasistuffing)
+                          String(val?.lokasistuffing ?? '')
                         );
                         handleInputChange(
                           props.rowIdx,
@@ -863,9 +847,9 @@ const FormStatusJobMasukGudang = ({
                         handleInputChange(props.rowIdx, 'tglorder', '');
                         handleInputChange(props.rowIdx, 'nocontainer', '');
                         handleInputChange(props.rowIdx, 'noseal', '');
-                        handleInputChange(props.rowIdx, 'shipper_id', 0);
+                        handleInputChange(props.rowIdx, 'shipper_id', '');
                         handleInputChange(props.rowIdx, 'shipper_nama', '');
-                        handleInputChange(props.rowIdx, 'lokasistuffing', 0);
+                        handleInputChange(props.rowIdx, 'lokasistuffing', '');
                         handleInputChange(
                           props.rowIdx,
                           'lokasistuffing_nama',
@@ -1183,9 +1167,9 @@ const FormStatusJobMasukGudang = ({
   //           handleInputChange(Number(editingRowId), 'tglorder', '');
   //           // handleInputChange(editingRowId, 'nocontainer', val?.nocontainer);
   //           handleInputChange(Number(editingRowId), 'noseal', '');
-  //           handleInputChange(Number(editingRowId), 'shipper_id', 0);
+  //           handleInputChange(Number(editingRowId), 'shipper_id', '');
   //           handleInputChange(Number(editingRowId), 'shipper_nama', '');
-  //           handleInputChange(Number(editingRowId), 'lokasistuffing', 0);
+  //           handleInputChange(Number(editingRowId), 'lokasistuffing', '');
   //           handleInputChange(Number(editingRowId), 'lokasistuffing_nama', '');
   //         } else {
   //           // setEnabledNoSeal(false);
@@ -1195,9 +1179,9 @@ const FormStatusJobMasukGudang = ({
   //           handleInputChange(Number(editingRowId), 'tglorder', '');
   //           // handleInputChange(editingRowId, 'nocontainer', val?.nocontainer);
   //           handleInputChange(Number(editingRowId), 'noseal', '');
-  //           handleInputChange(Number(editingRowId), 'shipper_id', 0);
+  //           handleInputChange(Number(editingRowId), 'shipper_id', '');
   //           handleInputChange(Number(editingRowId), 'shipper_nama', '');
-  //           handleInputChange(Number(editingRowId), 'lokasistuffing', 0);
+  //           handleInputChange(Number(editingRowId), 'lokasistuffing', '');
   //           handleInputChange(Number(editingRowId), 'lokasistuffing_nama', '');
   //           alert({
   //             title: `DATA ORDERAN DENGAN NO CONTAINER ${noContainerValue} TIDAK DITEMUKAN`,
@@ -1214,62 +1198,46 @@ const FormStatusJobMasukGudang = ({
   //   }
   // }, [noContainerValue]);
 
+  // Isi baris form saat dibuka. Add: satu baris kosong. Edit/view/delete: seluruh
+  // job kelompok terpilih dari backend (id teks apa adanya).
   useEffect(() => {
-    if (allDataDetail && popOver) {
-      if (allDataDetail?.data?.length > 0 && mode !== 'add') {
-        // If there is data, add the data rows and the "Add Row" button row at the end
-        const formattedRows = allDataDetail.data.map((item: any) => ({
-          id: Number(item.id),
-          job: Number(item.job) ?? '',
-          job_nama: item.job_nama ?? '',
-          tglorder: item.tglorder ?? '',
-          nocontainer: item.nocontainer ?? '',
-          noseal: item.noseal ?? '',
-          shipper_id: Number(item.shipper_id) ?? '',
-          shipper_nama: item.shipper_nama ?? '',
-          lokasistuffing: Number(item.lokasistuffing) ?? '',
-          lokasistuffing_nama: item.lokasistuffing_nama ?? '',
-          keterangan: item.keterangan ?? '',
-          isNew: false
-        }));
+    if (!popOver) return;
 
-        setRows([
-          // Always add the "Add Row" button row at the end
-          ...formattedRows,
-          { isAddRow: true, id: 'add_row', isNew: false }
-        ]);
-      } else {
-        const formattedRows = allDataDetail.data.map((item: any) => ({
-          job_nama: item.job_nama ?? ''
-        }));
-        setRows([
-          // If no data, add one editable row and the "Add Row" button row at the end
-          {
-            id: 0, // Placeholder ID
-            job: 0,
-            job_nama: '',
-            tglorder: '',
-            nocontainer: '',
-            noseal: '',
-            shipper_id: 0,
-            shipper_nama: '',
-            lokasistuffing: 0,
-            lokasistuffing_nama: '',
-            keterangan: '',
-            isNew: true
-          },
-          { isAddRow: true, id: 'add_row', isNew: false } // Row for the "Add Row" button
-        ]);
-        setAddedRow(formattedRows);
-      }
+    if (mode === 'add') {
+      setRows([blankRow(), { isAddRow: true, id: 'add_row', isNew: false }]);
+      setAddedRow([]);
+      return;
     }
-  }, [allDataDetail, headerData?.id, popOver, mode]);
+
+    if (!allDataDetail) return;
+    const formattedRows = allDataDetail.data.map((item) => ({
+      id: String(item.id),
+      job: String(item.job ?? ''),
+      job_nama: item.job_nama ?? '',
+      tglorder: item.tglorder ?? '',
+      nocontainer: item.nocontainer ?? '',
+      noseal: item.noseal ?? '',
+      shipper_id: String(item.shipper_id ?? ''),
+      shipper_nama: item.shipper_nama ?? '',
+      lokasistuffing: String(item.lokasistuffing ?? ''),
+      lokasistuffing_nama: item.lokasistuffing_nama ?? '',
+      keterangan: item.keterangan ?? '',
+      isNew: false
+    }));
+
+    setRows([
+      ...(formattedRows.length > 0 ? formattedRows : [blankRow()]),
+      // Tombol "Add Row" selalu di baris terakhir.
+      { isAddRow: true, id: 'add_row', isNew: false }
+    ]);
+    setAddedRow([]);
+  }, [allDataDetail, popOver, mode]);
 
   useEffect(() => {
     if (rows) {
-      // Filter out the `isNew` field and any object with `id: "add_row"`
+      // Buang field `isNew` dan baris tombol "Add Row" (id 'add_row').
       const filteredRows = rows
-        .filter((row) => row.id !== 'add_row') // Exclude rows with id "add_row"
+        .filter((row) => row.id !== 'add_row')
         .map(({ isNew, ...rest }) => ({
           ...rest
         }));
@@ -1278,10 +1246,10 @@ const FormStatusJobMasukGudang = ({
     }
   }, [rows]);
 
+  // Data detail dimuat ulang tiap form edit/view/delete dibuka (tanpa kelompok
+  // terpilih, mis. saat add pada grid kosong, tidak ada yang diambil).
   useEffect(() => {
-    // setEnabledNoSeal(false);
-    // setNoContainerValue('');
-    if (popOver) {
+    if (popOver && mode !== 'add' && headerData?.tglstatus) {
       refetch();
     }
   }, [popOver]);
@@ -1292,27 +1260,6 @@ const FormStatusJobMasukGudang = ({
     }
   }, [popOver, mode]);
 
-  useEffect(() => {
-    if (forms.getValues()?.details?.length === 0) {
-      setRows([
-        {
-          id: 0, // Placeholder ID
-          job: 0,
-          job_nama: '',
-          tglorder: '',
-          nocontainer: '',
-          noseal: '',
-          shipper_id: 0,
-          shipper_nama: '',
-          lokasistuffing_id: 0,
-          lokasistuffing_nama: '',
-          keterangan: '',
-          isNew: true
-        },
-        { isAddRow: true, id: 'add_row', isNew: false } // Row for the "Add Row" button
-      ]);
-    }
-  }, [forms, forms.getValues().details]);
   return (
     <Dialog open={popOver} onOpenChange={setPopOver}>
       <DialogTitle hidden={true}>Title</DialogTitle>

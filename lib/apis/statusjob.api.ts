@@ -7,16 +7,20 @@ import {
 } from '../types/statusJob.type';
 import { statusJobHeaderInput } from '../validations/statusjob.validation';
 
+/** Satu kelompok status job; tanggal DD-MM-YYYY. */
+export interface StatusJobGroupKey {
+  tglstatus: string;
+  jenisorder_id: string;
+  statusjob: string;
+}
+
 interface UpdateStatusJobParams {
-  id: string;
+  tglstatus: string;
   fields: statusJobHeaderInput;
 }
 
-interface validationFields {
-  aksi: string;
-  value: number | string;
-  jenisOrderan: number | null | string;
-  jenisStatusJob: number | string | null;
+interface validationFields extends StatusJobGroupKey {
+  aksi: 'EDIT' | 'DELETE';
 }
 
 export const getAllStatusJobFn = async (
@@ -25,7 +29,7 @@ export const getAllStatusJobFn = async (
 ): Promise<IAllStatusJob> => {
   try {
     const queryParams = buildQueryParams(filters);
-    const response = await api2.get('statusjob', {
+    const response = await api2.get('/statusjob', {
       params: queryParams,
       signal
     });
@@ -36,11 +40,11 @@ export const getAllStatusJobFn = async (
     if (signal?.aborted) {
       throw new Error('Request was cancelled');
     }
-    console.error('Error fetching Status Job data:', error);
     throw new Error('Failed to fetch Status Job data');
   }
 };
 
+/** Job-job pada satu tanggal (DD-MM-YYYY), disaring jenis order & jenis status. */
 export const getStatusJobMasukGudangByTglStatusFn = async (
   tglstatus: string,
   filters: GetParams = {},
@@ -49,31 +53,30 @@ export const getStatusJobMasukGudangByTglStatusFn = async (
   try {
     const queryParams = buildQueryParams(filters);
     const response = await api2.get(`/statusjob/detail/${tglstatus}`, {
-      params: queryParams
+      params: queryParams,
+      signal
     });
 
     return response.data;
   } catch (error) {
-    // Jika error karena abort, jangan log sebagai error
     if (signal?.aborted) {
       throw new Error('Request was cancelled');
     }
-    console.error('Error fetching Status Job data:', error);
     throw new Error('Failed to fetch Status Job data');
   }
 };
 
 export const storeStatusJobFn = async (fields: statusJobHeaderInput) => {
-  const response = await api2.post(`/statusjob`, fields);
+  const response = await api2.post('/statusjob', fields);
 
   return response.data;
 };
 
 export const updateStatusJobFn = async ({
-  id,
+  tglstatus,
   fields
 }: UpdateStatusJobParams) => {
-  const response = await api2.put(`/statusjob/${id}`, fields);
+  const response = await api2.put(`/statusjob/${tglstatus}`, fields);
 
   return response.data;
 };
@@ -81,48 +84,18 @@ export const updateStatusJobFn = async ({
 export const deleteStatusJobFn = async ({
   tglstatus,
   jenisorder_id,
-  text
-}: {
-  tglstatus: string;
-  jenisorder_id: string;
-  text: string;
-}) => {
-  try {
-    const response = await api2.delete(`statusjob/${tglstatus}`, {
-      data: {
-        tglstatus,
-        jenisorder_id,
-        text
-      }
-    });
+  statusjob
+}: StatusJobGroupKey) => {
+  const response = await api2.delete(`/statusjob/${tglstatus}`, {
+    data: { jenisorder_id, statusjob }
+  });
 
-    return response;
-  } catch (error) {
-    console.error('Error deleting order:', error);
-    throw error;
-  }
+  return response.data;
 };
 
+/** EDIT mengambil kunci edit (5 menit); DELETE ditolak bila dikunci user lain. */
 export const checkValidationStatusJobFn = async (fields: validationFields) => {
-  const response = await api2.post(`/statusjob/check-validation`, fields);
+  const response = await api2.post('/statusjob/check-validation', fields);
 
   return response;
-};
-
-export const exportStatusJobMasukGudangFn = async (
-  id: string,
-  filters: any
-): Promise<any> => {
-  try {
-    const queryParams = buildQueryParams(filters);
-    const response = await api2.get(`/statusjob/export/${id}`, {
-      params: queryParams,
-      responseType: 'blob' // Pastikan respon dalam bentuk Blob
-    });
-
-    return response.data; // Return the Blob file from response
-  } catch (error) {
-    console.error('Error exporting data status job:', error);
-    throw new Error('Failed to export data status job');
-  }
 };
