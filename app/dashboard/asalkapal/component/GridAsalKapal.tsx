@@ -1,52 +1,42 @@
 ﻿'use client';
 import React, {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
-  useState,
-  useCallback
+  useState
 } from 'react';
 import 'react-data-grid/lib/styles.scss';
 import DataGrid, {
   CellClickArgs,
-  CellKeyDownArgs,
+  CellSelectArgs,
   Column,
   DataGridHandle
 } from 'react-data-grid';
-
-import { ImSpinner2 } from 'react-icons/im';
-import ActionButton from '@/components/custom-ui/ActionButton';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import FormAsalKapal from './FormAsalKapal';
-import { useQueryClient } from 'react-query';
-import {
-  AsalKapalInput,
-  asalkapalSchema
-} from '@/lib/validations/asalkapal.validation';
-
-import {
-  useCreateAsalKapal,
-  useDeleteAsalKapal,
-  useGetAsalKapal,
-  useUpdateAsalKapal
-} from '@/lib/server/useAsalKapal';
-
-import { syncAcosFn } from '@/lib/apis/acos.api';
-import { useSelector } from 'react-redux';
-import { RootState } from '@/lib/store/store';
+import { useDispatch, useSelector } from 'react-redux';
+import { useTheme } from 'next-themes';
+import Image from 'next/image';
 import {
   FaFileExport,
-  FaPlus,
   FaPrint,
   FaSort,
   FaSortDown,
   FaSortUp,
   FaTimes
 } from 'react-icons/fa';
+import ActionButton from '@/components/custom-ui/ActionButton';
+import DraggableColumn from '@/components/custom-ui/DraggableColumns';
+import FilterInput from '@/components/custom-ui/FilterInput';
+import FilterOptions from '@/components/custom-ui/FilterOptions';
+import { highlightText } from '@/components/custom-ui/HighlightText';
+import { EmptyRowsRenderer } from '@/components/EmptyRows';
+import { LoadRowsRenderer } from '@/components/LoadRows';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { api, api2 } from '@/lib/utils/AxiosInstance';
-import { useRouter } from 'next/navigation';
 import {
   Select,
   SelectContent,
@@ -55,660 +45,649 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select';
+import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
+import { getAsalKapalFn } from '@/lib/apis/asalkapal.api';
+import { getParameterFn } from '@/lib/apis/parameter.api';
 import {
-  exportMenuBySelectFn,
-  exportMenuFn,
-  getMenuFn,
-  reportMenuBySelectFn
-} from '@/lib/apis/menu.api';
-import { HiDocument } from 'react-icons/hi2';
-import { setReportData } from '@/lib/store/reportSlice/reportSlice';
-import { useDispatch } from 'react-redux';
-import { Checkbox } from '@/components/ui/checkbox';
-import { useAlert } from '@/lib/store/client/useAlert';
-import { Button } from '@/components/ui/button';
-import Image from 'next/image';
-import IcClose from '@/public/image/x.svg';
-import ReportDesignerMenu from '@/app/reports/menu/page';
-import { IAsalKapal } from '@/lib/types/asalkapal.type';
-import { number } from 'zod';
+  generateAsalKapalExportFn,
+  generateAsalKapalReportFn
+} from '@/lib/apis/report.api';
+import { useFormError } from '@/lib/hooks/formErrorContext';
+import {
+  useCreateAsalKapal,
+  useDeleteAsalKapal,
+  useGetAsalKapal,
+  useUpdateAsalKapal
+} from '@/lib/server/useAsalKapal';
+import { setHeaderData } from '@/lib/store/headerSlice/headerSlice';
+import {
+  setProcessed,
+  setProcessing
+} from '@/lib/store/loadingSlice/loadingSlice';
 import {
   clearOpenName,
   setClearLookup
 } from '@/lib/store/lookupSlice/lookupSlice';
+import { RootState } from '@/lib/store/store';
 import {
-  setProcessing,
-  setProcessed
-} from '@/lib/store/loadingSlice/loadingSlice';
-import { useFormError } from '@/lib/hooks/formErrorContext';
-import FilterOptions from '@/components/custom-ui/FilterOptions';
-import { getAsalKapalFn } from '@/lib/apis/asalkapal.api';
-import { setReportFilter } from '@/lib/store/printSlice/printSlice';
-import Alert from '@/components/custom-ui/AlertCustom';
-import { formatCurrency, parseCurrency } from '@/lib/utils';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger
-} from '@/components/ui/tooltip';
-import FilterInput from '@/components/custom-ui/FilterInput';
+  IAsalKapal,
+  IAsalKapalFilter,
+  IAsalKapalGridPosition
+} from '@/lib/types/asalkapal.type';
+import { IMeta } from '@/lib/types/error.type';
 import {
   cancelPreviousRequest,
+  formatCurrency,
   handleContextMenu,
   loadGridConfig,
+  parseCurrency,
   resetGridConfig,
   saveGridConfig
 } from '@/lib/utils';
-import { debounce } from 'lodash';
-import { EmptyRowsRenderer } from '@/components/EmptyRows';
-import { LoadRowsRenderer } from '@/components/LoadRows';
-import DraggableColumn from '@/components/custom-ui/DraggableColumns';
-import { highlightText } from '@/components/custom-ui/HighlightText';
-import { useTheme } from 'next-themes';
+import {
+  AsalKapalInput,
+  asalkapalSchema
+} from '@/lib/validations/asalkapal.validation';
+import { NOMOR_CELL_BOX } from '@/constants/constant';
+import IcClose from '@/public/image/x.svg';
+import FormAsalKapal from './FormAsalKapal';
+
+type FilterKey = keyof IAsalKapalFilter;
+type FilterValues = Record<FilterKey, string>;
+type TextColumnKey = Exclude<FilterKey, 'nominal' | 'statusaktif'>;
+type PageCache = Map<number, IAsalKapal[]>;
+type PrefetchFn = (
+  pages: number[],
+  existingCache?: PageCache,
+  knownTotalPages?: number
+) => Promise<void>;
 
 interface Filter {
   page: number;
   limit: number;
   search: string;
-  filters: {
-    keterangan: string;
-    text: string;
-    nominal: string;
-    created_at: string;
-    updated_at: string;
-    statusaktif: string;
-    cabang: string;
-    container: string;
-  };
+  filters: FilterValues;
   sortBy: string;
   sortDirection: 'asc' | 'desc';
 }
 
+interface MemoBadge {
+  MEMO?: string;
+  SINGKATAN?: string;
+  WARNA?: string;
+  WARNATULISAN?: string;
+}
+
+const GRID_NAME = 'GridAsalKapal';
+const PAGE_LIMIT = 50;
+const WINDOW_SIZE = 5;
+const STREAM_BUFFER_SIZE = 5;
+const ROW_HEIGHT = 27;
+const THRESHOLD_ROWS = 50;
+const KEYBOARD_PAGE_ROWS = 8;
+const INITIAL_PAGES = [1, 2, 3, 4, 5];
+
+const EMPTY_FILTERS: FilterValues = {
+  cabang: '',
+  keterangan: '',
+  nominal: '',
+  container: '',
+  statusaktif: '',
+  modifiedby: '',
+  created_at: '',
+  updated_at: ''
+};
+
+const parseMemo = (memo: unknown): MemoBadge | null => {
+  if (!memo) return null;
+  if (typeof memo === 'object') return memo as MemoBadge;
+  try {
+    return JSON.parse(String(memo)) as MemoBadge;
+  } catch {
+    return null;
+  }
+};
+
+const pageRange = (from: number, step: 1 | -1) =>
+  Array.from({ length: STREAM_BUFFER_SIZE }, (_, i) => from + i * step);
+
 const GridAsalKapal = () => {
   const { theme, resolvedTheme } = useTheme();
   const isDark = theme === 'dark' || resolvedTheme === 'dark';
-  const [selectedRow, setSelectedRow] = useState<number>(0);
-  const [selectedCol, setSelectedCol] = useState<number>(0);
-  const [isFirstLoad, setIsFirstLoad] = useState(true);
+  const dispatch = useDispatch();
+  const { user } = useSelector((state: RootState) => state.auth);
+  const userId = user?.id;
+  const { clearError } = useFormError();
+  const { generateReport, generateExport } = useReportPdfContext();
 
-  const [totalPages, setTotalPages] = useState(1);
-  const [popOver, setPopOver] = useState<boolean>(false);
-  const { mutateAsync: createAsalKapal, isLoading: isLoadingCreate } =
-    useCreateAsalKapal();
-  const { mutateAsync: updateAsalKapal, isLoading: isLoadingUpdate } =
-    useUpdateAsalKapal();
-  const [currentPage, setCurrentPage] = useState(1);
-  const [inputValue, setInputValue] = useState<string>('');
-  const [hasMore, setHasMore] = useState(true);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const { mutateAsync: deleteAsalKapal, isLoading: isLoadingDelete } =
-    useDeleteAsalKapal();
-  const [columnsOrder, setColumnsOrder] = useState<readonly number[]>([]);
-  const [columnsWidth, setColumnsWidth] = useState<{ [key: string]: number }>(
-    {}
-  );
-  const [mode, setMode] = useState<string>('');
-
+  const [filters, setFilters] = useState<Filter>({
+    page: 1,
+    limit: PAGE_LIMIT,
+    search: '',
+    filters: { ...EMPTY_FILTERS },
+    sortBy: 'cabang',
+    sortDirection: 'asc'
+  });
+  const [inputValue, setInputValue] = useState('');
+  const [filterResetKey, setFilterResetKey] = useState(0);
+  const [selectedRow, setSelectedRow] = useState(0);
+  const [selectedCellKey, setSelectedCellKey] = useState<string>('nomor');
+  const [checkedRows, setCheckedRows] = useState<Set<string>>(new Set());
+  const [mode, setMode] = useState('');
+  const [popOver, setPopOver] = useState(false);
+  // Dinaikkan tiap Save & Add agar LookUp di form re-init dari nilai default.
+  const [addFormKey, setAddFormKey] = useState(0);
+  const [isFilteringRows, setIsFilteringRows] = useState(false);
   const [dataGridKey, setDataGridKey] = useState(0);
-
-  const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
   } | null>(null);
-  const [fetchedPages, setFetchedPages] = useState<Set<number>>(new Set([1]));
-  const queryClient = useQueryClient();
-  const [isFilteringRows, setIsFilteringRows] = useState(false);
-  const [isFetchingManually, setIsFetchingManually] = useState(false);
-  const [rows, setRows] = useState<IAsalKapal[]>([]);
-  const [isDataUpdated, setIsDataUpdated] = useState(false);
-  const resizeDebounceTimeout = useRef<NodeJS.Timeout | null>(null); // Timer debounce untuk resize
-  const prevPageRef = useRef(currentPage);
-  const dispatch = useDispatch();
-  const [checkedRows, setCheckedRows] = useState<Set<string>>(new Set());
-  const [isAllSelected, setIsAllSelected] = useState(false);
-  const { alert } = useAlert();
-  const { user, cabang_id } = useSelector((state: RootState) => state.auth);
-  const forms = useForm<AsalKapalInput>({
-    resolver: zodResolver(asalkapalSchema),
-    mode: 'onSubmit',
-    defaultValues: {
-      nominal: undefined,
-      keterangan: '',
-      statusaktif: '',
-      cabang_id: '',
-      container_id: ''
-    }
-  });
-  const router = useRouter();
-  const [filters, setFilters] = useState<Filter>({
-    page: 1,
-    limit: 30,
-    filters: {
-      nominal: '',
-      keterangan: '',
-      created_at: '',
-      updated_at: '',
-      text: '',
-      statusaktif: '',
-      cabang: '',
-      container: ''
-    },
-    search: '',
-    sortBy: 'cabang',
-    sortDirection: 'asc'
-  });
+  const [columnsOrder, setColumnsOrder] = useState<readonly number[]>([]);
+  const [columnsWidth, setColumnsWidth] = useState<Record<string, number>>({});
+
+  const [shouldBulkFetch, setShouldBulkFetch] = useState(true);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [visiblePages, setVisiblePages] = useState<number[]>(INITIAL_PAGES);
+  const [pageDataCache, setPageDataCache] = useState<PageCache>(new Map());
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
+  const [requestSignal, setRequestSignal] = useState<AbortSignal>();
+
   const gridRef = useRef<DataGridHandle>(null);
-  const [prevFilters, setPrevFilters] = useState<Filter>(filters);
-  const inputColRefs = useRef<{ [key: string]: HTMLInputElement | null }>({});
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputColRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const { data: allAsalKapal, isLoading: isLoadingAsalKapal } = useGetAsalKapal(
-    {
-      ...filters,
-      page: currentPage
-    },
-    abortControllerRef.current?.signal
+  const resizeDebounceTimeout = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const pendingUpdates = useRef<Partial<FilterValues>>({});
+  const filterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastDispatchedId = useRef<string | null>(null);
+  const statusAktifDefaultRef = useRef<{ id: string; text: string } | null>(
+    null
   );
 
-  const { clearError } = useFormError();
-  const handleColumnFilterChange = (
-    colKey: keyof Filter['filters'],
-    value: string
-  ) => {
-    // 1. cari index di array columns asli
-    const originalIndex = columns.findIndex((col) => col.key === colKey);
+  const selectedRowRef = useRef(0);
+  const selectedCellKeyRef = useRef('nomor');
+  const pendingSelectIdxRef = useRef(1);
+  const activeFilterInputRef = useRef<HTMLElement | null>(null);
+  // Baris yang harus difokuskan (by-id) begitu window data berikutnya tampil.
+  const pendingFocusIdRef = useRef<string | null>(null);
+  // Menahan efek data selama window pasca-mutasi settle, supaya refetch yang
+  // datang belakangan tidak menimpa fokus baris yang baru disimpan.
+  const suppressRefetchRef = useRef(false);
+  const isPageTransitionRef = useRef(false);
+  const jumpToFirstRef = useRef(false);
+  const jumpToLastRef = useRef(false);
+  const interactionModeRef = useRef<'keyboard' | 'pointer'>('pointer');
+  const reanchorFromKeyboardRef = useRef(false);
 
-    // 2. hitung index tampilan berdasar columnsOrder
-    //    jika belum ada reorder (columnsOrder kosong), fallback ke originalIndex
-    const displayIndex =
-      columnsOrder.length > 0
-        ? columnsOrder.findIndex((idx) => idx === originalIndex)
-        : originalIndex;
+  const streamBufferRef = useRef<PageCache>(new Map());
+  const prefetchingPagesRef = useRef<Set<number>>(new Set());
+  // Naik setiap buffer dikosongkan; prefetch dari generasi lama dibuang.
+  const bufferGenerationRef = useRef(0);
 
-    // update filter seperti biasa…
-    setFilters((prev) => ({
-      ...prev,
-      filters: { ...prev.filters, [colKey]: value },
-      search: '',
-      page: 1
-    }));
-    setInputValue('');
-    setCheckedRows(new Set());
-    setIsAllSelected(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const lastScrollTopRef = useRef(0);
+  const pendingScrollAdjustment = useRef(0);
+  // Ref (bukan state) agar dua event scroll beruntun tidak memicu dua kali.
+  const scrollLockRef = useRef(false);
 
-    // 3. focus sel di grid pakai displayIndex
-    setTimeout(() => {
-      gridRef?.current?.selectCell({ rowIdx: 0, idx: displayIndex });
-    }, 100);
+  const columnsRef = useRef<readonly Column<IAsalKapal>[]>([]);
+  const finalColumnsRef = useRef<readonly Column<IAsalKapal>[]>([]);
+  const windowStateRef = useRef<{
+    visiblePages: number[];
+    pageDataCache: PageCache;
+    totalPages: number;
+  }>({ visiblePages: INITIAL_PAGES, pageDataCache: new Map(), totalPages: 1 });
+  const prefetchPagesRef = useRef<PrefetchFn>(async () => undefined);
 
-    // 4. focus input filter
-    setTimeout(() => {
-      const ref = inputColRefs.current[colKey];
-      ref?.focus();
-    }, 200);
+  const forms = useForm<AsalKapalInput>({
+    resolver: mode === 'delete' ? undefined : zodResolver(asalkapalSchema),
+    mode: 'onSubmit',
+    defaultValues: {
+      cabang_id: '',
+      cabang: '',
+      keterangan: '',
+      nominal: '',
+      container_id: '',
+      container: '',
+      statusaktif: '',
+      text: ''
+    }
+  });
+  const {
+    setFocus,
+    formState: { isSubmitSuccessful }
+  } = forms;
 
+  const { mutateAsync: createAsalKapal, isLoading: isLoadingCreate } =
+    useCreateAsalKapal();
+  const { mutateAsync: updateAsalKapal, isLoading: isLoadingUpdate } =
+    useUpdateAsalKapal();
+  const { mutateAsync: deleteAsalKapal, isLoading: isLoadingDelete } =
+    useDeleteAsalKapal();
+
+  const {
+    data: allAsalKapal,
+    isLoading: isLoadingAsalKapal,
+    isError: isErrorAsalKapal
+  } = useGetAsalKapal(
+    {
+      ...filters,
+      page: shouldBulkFetch ? 1 : currentPage,
+      limit: shouldBulkFetch ? filters.limit * WINDOW_SIZE : filters.limit
+    },
+    requestSignal
+  );
+
+  const rows = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: IAsalKapal[] = [];
+    visiblePages.forEach((page) => {
+      (pageDataCache.get(page) ?? []).forEach((row) => {
+        if (seen.has(row.id)) return;
+        seen.add(row.id);
+        combined.push(row);
+      });
+    });
+    return combined;
+  }, [visiblePages, pageDataCache]);
+
+  const minVisiblePage = useMemo(
+    () => (visiblePages.length > 0 ? Math.min(...visiblePages) : 1),
+    [visiblePages]
+  );
+  const startRow = (minVisiblePage - 1) * filters.limit + 1;
+  const isAllSelected = useMemo(
+    () => rows.length > 0 && rows.every((row) => checkedRows.has(row.id)),
+    [rows, checkedRows]
+  );
+
+  const cancelInFlight = useCallback(() => {
+    cancelPreviousRequest(abortControllerRef);
+    setRequestSignal(abortControllerRef.current?.signal);
+  }, []);
+
+  const clearStreamBuffer = useCallback(() => {
+    bufferGenerationRef.current += 1;
+    streamBufferRef.current = new Map();
+    prefetchingPagesRef.current = new Set();
+  }, []);
+
+  const resetBufferingCache = useCallback(() => {
+    clearStreamBuffer();
+    isPageTransitionRef.current = false;
+    selectedRowRef.current = 0;
     setSelectedRow(0);
-  };
+    setShouldBulkFetch(true);
+    setCurrentPage(1);
+    setPageDataCache(new Map());
+    setVisiblePages(INITIAL_PAGES);
+    scrollLockRef.current = false;
+  }, [clearStreamBuffer]);
 
-  const debouncedFilterUpdate = useRef(
-    debounce((colKey: string, value: string) => {
+  const columnDisplayIndex = useCallback((key: string) => {
+    const idx = finalColumnsRef.current.findIndex((col) => col.key === key);
+    return idx >= 0 ? idx : 1;
+  }, []);
+
+  // Pergeseran window menggeser index baris; selection ikut digeser di render
+  // yang sama dengan rows supaya highlight tidak berkedip.
+  const shiftSelectionForWindow = useCallback((deltaRows: number) => {
+    const next = Math.max(0, selectedRowRef.current + deltaRows);
+    selectedRowRef.current = next;
+    setSelectedRow(next);
+    reanchorFromKeyboardRef.current = interactionModeRef.current === 'keyboard';
+  }, []);
+
+  const shiftWindow = useCallback(
+    (
+      page: number,
+      pageRows: IAsalKapal[],
+      direction: 'down' | 'up',
+      pagesNow: number[],
+      cacheNow: PageCache
+    ) => {
+      const nextPages =
+        direction === 'down'
+          ? [...pagesNow, page].slice(-WINDOW_SIZE)
+          : [page, ...pagesNow].slice(0, WINDOW_SIZE);
+      const removedPages = pagesNow.filter((p) => !nextPages.includes(p));
+      const deltaRows =
+        direction === 'down'
+          ? -removedPages.reduce(
+              (sum, p) => sum + (cacheNow.get(p)?.length ?? 0),
+              0
+            )
+          : pageRows.length;
+
+      isPageTransitionRef.current = true;
+      pendingScrollAdjustment.current = deltaRows * ROW_HEIGHT;
+      shiftSelectionForWindow(deltaRows);
+      setVisiblePages(nextPages);
+      setPageDataCache((prev) => {
+        const next = new Map(prev);
+        next.set(page, pageRows);
+        removedPages.forEach((p) => next.delete(p));
+        return next;
+      });
+    },
+    [shiftSelectionForWindow]
+  );
+
+  const cancelPendingFilter = useCallback(() => {
+    if (filterTimerRef.current) clearTimeout(filterTimerRef.current);
+    filterTimerRef.current = null;
+  }, []);
+
+  const scheduleFilterUpdate = useCallback(
+    (updates: Partial<FilterValues>) => {
+      cancelPendingFilter();
+      filterTimerRef.current = setTimeout(() => {
+        filterTimerRef.current = null;
+        // Buffer hanya berisi update yang belum di-flush.
+        pendingUpdates.current = {};
+        setFilters((prev) => ({
+          ...prev,
+          filters: { ...prev.filters, ...updates },
+          search: '',
+          page: 1
+        }));
+        setCheckedRows(new Set());
+        resetBufferingCache();
+      }, 300);
+    },
+    [cancelPendingFilter, resetBufferingCache]
+  );
+
+  const handleFilterInputChange = useCallback(
+    (colKey: FilterKey, value: string) => {
+      setInputValue('');
+      cancelInFlight();
+      pendingUpdates.current = { ...pendingUpdates.current, [colKey]: value };
+
+      const active = document.activeElement as HTMLElement | null;
+      const isColumnInput =
+        !!active &&
+        (active.classList.contains('filter-input') ||
+          active.tagName === 'INPUT') &&
+        active !== inputRef.current;
+      activeFilterInputRef.current = isColumnInput ? active : null;
+      pendingSelectIdxRef.current = columnDisplayIndex(colKey);
+
+      scheduleFilterUpdate({ ...pendingUpdates.current });
+    },
+    [cancelInFlight, columnDisplayIndex, scheduleFilterUpdate]
+  );
+
+  const handleClearFilter = useCallback(
+    (colKey: FilterKey) => {
+      cancelInFlight();
+      cancelPendingFilter();
+      pendingUpdates.current = { ...pendingUpdates.current, [colKey]: '' };
+      pendingSelectIdxRef.current = columnDisplayIndex(colKey);
+
+      const updates = { ...pendingUpdates.current };
+      pendingUpdates.current = {};
       setFilters((prev) => ({
         ...prev,
-        filters: { ...prev.filters, [colKey]: value },
+        filters: { ...prev.filters, ...updates },
         page: 1
       }));
       setCheckedRows(new Set());
-      setIsAllSelected(false);
-      setRows([]);
-      setCurrentPage(1);
-      setSelectedRow(0);
-    }, 300) // Bisa dikurangi jadi 250-300ms
-  ).current;
-
-  const handleFilterInputChange = useCallback(
-    (colKey: string, value: string) => {
-      cancelPreviousRequest(abortControllerRef);
-      debouncedFilterUpdate(colKey, value);
+      resetBufferingCache();
     },
-    []
+    [
+      cancelInFlight,
+      cancelPendingFilter,
+      columnDisplayIndex,
+      resetBufferingCache
+    ]
   );
-  const handleClearFilter = useCallback((colKey: string) => {
-    cancelPreviousRequest(abortControllerRef);
-    debouncedFilterUpdate.cancel(); // Cancel pending updates
-    setFilters((prev) => ({
-      ...prev,
-      filters: { ...prev.filters, [colKey]: '' },
-      page: 1
-    }));
-    setCheckedRows(new Set());
-    setIsAllSelected(false);
-    setRows([]);
-    setCurrentPage(1);
-  }, []);
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    cancelPreviousRequest(abortControllerRef);
-    const searchValue = e.target.value;
-    setInputValue(searchValue);
-    setCurrentPage(1);
-    setFilters((prev) => ({
-      ...prev,
-      filters: {
-        nominal: '',
-        keterangan: '',
-        icon: '',
-        created_at: '',
-        updated_at: '',
-        text: '',
-        statusaktif: '',
-        cabang: '',
-        container: ''
-      },
-      search: searchValue,
-      page: 1
-    }));
-    setCheckedRows(new Set());
-    setIsAllSelected(false);
-    setTimeout(() => {
-      gridRef?.current?.selectCell({ rowIdx: 0, idx: 1 });
-    }, 100);
 
-    setTimeout(() => {
-      if (inputRef.current) {
-        inputRef.current.focus();
-      }
-    }, 200);
-
-    setSelectedRow(0);
-    setCurrentPage(1);
-    setRows([]);
-  };
-  const handleSort = (column: string) => {
-    const originalIndex = columns.findIndex((col) => col.key === column);
-
-    // 2. hitung index tampilan berdasar columnsOrder
-    //    jika belum ada reorder (columnsOrder kosong), fallback ke originalIndex
-    const displayIndex =
-      columnsOrder.length > 0
-        ? columnsOrder.findIndex((idx) => idx === originalIndex)
-        : originalIndex;
-    const newSortOrder =
-      filters.sortBy === column && filters.sortDirection === 'asc'
-        ? 'desc'
-        : 'asc';
-
-    setFilters((prevFilters) => ({
-      ...prevFilters,
-      sortBy: column,
-      sortDirection: newSortOrder,
-      page: 1
-    }));
-    setTimeout(() => {
-      gridRef?.current?.selectCell({ rowIdx: 0, idx: displayIndex });
-    }, 200);
-    setSelectedRow(0);
-
-    setCurrentPage(1);
-    setFetchedPages(new Set([1]));
-    setRows([]);
-  };
-  useEffect(() => {
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        forms.reset(); // Reset the form when the Escape key is pressed
-        setMode(''); // Reset the mode to empty
-        clearError();
-        setPopOver(false);
-        dispatch(clearOpenName());
-      }
-    };
-
-    // Add event listener for keydown when the component is mounted
-    document.addEventListener('keydown', handleEscape);
-
-    // Cleanup event listener when the component is unmounted or the effect is re-run
-    return () => {
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [forms]);
-  const handleRowSelect = (rowId: number) => {
-    setCheckedRows((prev) => {
-      const updated = new Set(prev);
-      if (updated.has(rowId)) {
-        updated.delete(rowId);
-      } else {
-        updated.add(rowId);
-      }
-
-      setIsAllSelected(updated.size === rows.length);
-      return updated;
-    });
-  };
-  const handleSelectAll = () => {
-    if (isAllSelected) {
-      setCheckedRows(new Set());
-    } else {
-      const allIds = rows.map((row) => row.id);
-      setCheckedRows(new Set(allIds));
-    }
-    setIsAllSelected(!isAllSelected);
-  };
-
-  const handleFilterRows = (val: string) => {
-    setIsFilteringRows(true);
-    // setLocalSelectedValue(val);
-    // onChange?.(val);
-    setTimeout(() => {
-      setIsFilteringRows(false);
-    }, 1000);
-  };
-
-  const handleClearInput = () => {
-    setFilters((prev) => ({
-      ...prev,
-      filters: {
-        ...prev.filters
-      },
-      search: '',
-      page: 1
-    }));
+  const handleClearAllFilters = useCallback(() => {
+    cancelInFlight();
+    cancelPendingFilter();
+    pendingUpdates.current = {};
+    activeFilterInputRef.current = null;
+    pendingSelectIdxRef.current = 1;
     setInputValue('');
-  };
+    setFilters((prev) => ({
+      ...prev,
+      search: '',
+      filters: { ...EMPTY_FILTERS },
+      page: 1
+    }));
+    setFilterResetKey((key) => key + 1);
+    setCheckedRows(new Set());
+    resetBufferingCache();
+  }, [cancelInFlight, cancelPendingFilter, resetBufferingCache]);
+
+  const handleSort = useCallback(
+    (column: string) => {
+      cancelInFlight();
+      activeFilterInputRef.current = null;
+      pendingSelectIdxRef.current = columnDisplayIndex(column);
+      setFilters((prev) => ({
+        ...prev,
+        sortBy: column,
+        sortDirection:
+          prev.sortBy === column && prev.sortDirection === 'asc'
+            ? 'desc'
+            : 'asc',
+        page: 1
+      }));
+      resetBufferingCache();
+    },
+    [cancelInFlight, columnDisplayIndex, resetBufferingCache]
+  );
+
+  const handleRowSelect = useCallback((rowId: string) => {
+    setCheckedRows((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowId)) {
+        next.delete(rowId);
+      } else {
+        next.add(rowId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSelectAll = useCallback(() => {
+    setCheckedRows(
+      isAllSelected ? new Set() : new Set(rows.map((row) => row.id))
+    );
+  }, [isAllSelected, rows]);
+
   const columns = useMemo((): Column<IAsalKapal>[] => {
+    const sortIcon = (key: string) => {
+      if (filters.sortBy !== key) return <FaSort className="text-zinc-400" />;
+      return filters.sortDirection === 'asc' ? (
+        <FaSortUp className="font-bold" />
+      ) : (
+        <FaSortDown className="font-bold" />
+      );
+    };
+
+    const sortableHeader = (
+      key: string,
+      label: string,
+      filter: React.ReactNode
+    ) => (
+      <div
+        title={label.toUpperCase()}
+        className="flex h-full cursor-pointer flex-col items-center gap-1"
+      >
+        <div
+          className="headers-cell h-[50%] px-8"
+          onClick={() => handleSort(key)}
+          onContextMenu={(event) => setContextMenu(handleContextMenu(event))}
+        >
+          <p
+            className={`text-sm ${
+              filters.sortBy === key ? 'font-bold' : 'font-normal'
+            }`}
+          >
+            {label}
+          </p>
+          <div className="ml-2">{sortIcon(key)}</div>
+        </div>
+        <div className="relative h-[50%] w-full px-1">{filter}</div>
+      </div>
+    );
+
+    const filterInput = (key: FilterKey) => (
+      <FilterInput
+        colKey={key}
+        value={filters.filters[key] || ''}
+        onChange={(value) => handleFilterInputChange(key, value)}
+        onClear={() => handleClearFilter(key)}
+        inputRef={(el) => {
+          inputColRefs.current[key] = el;
+        }}
+      />
+    );
+
+    const textColumn = (
+      key: TextColumnKey,
+      label: string,
+      width: number
+    ): Column<IAsalKapal> => ({
+      key,
+      name: label,
+      resizable: true,
+      draggable: true,
+      width,
+      headerCellClass: 'column-headers',
+      renderHeaderCell: () => sortableHeader(key, label, filterInput(key)),
+      renderCell: ({ row }) => {
+        const cellValue = row[key] ?? '';
+        return (
+          <div
+            title={cellValue}
+            className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+          >
+            {highlightText(cellValue, filters.search, filters.filters[key])}
+          </div>
+        );
+      }
+    });
+
     return [
       {
         key: 'nomor',
         name: 'NO',
-        width: 50,
+        width: 40,
         headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full flex-col items-center gap-1">
-            <div className="headers-cell h-[50%] items-center justify-center text-center">
-              <p className="text-sm font-normal">No.</p>
-            </div>
-
+        renderHeaderCell: () => (
+          <div className="flex h-full w-full flex-col gap-1">
             <div
-              className="flex h-[50%] w-full cursor-pointer items-center justify-center"
-              onClick={() => {
-                setFilters({
-                  ...filters,
-                  search: '',
-                  filters: {
-                    nominal: '',
-                    keterangan: '',
-                    text: '',
-                    created_at: '',
-                    updated_at: '',
-                    statusaktif: '',
-                    cabang: '',
-                    container: ''
-                  }
-                }),
-                  setInputValue('');
-                setTimeout(() => {
-                  gridRef?.current?.selectCell({ rowIdx: 0, idx: 1 });
-                }, 0);
-              }}
+              className="headers-cell h-[50%] w-full"
+              onContextMenu={(event) =>
+                setContextMenu(handleContextMenu(event))
+              }
             >
-              <FaTimes className="bg-red-500 text-white" />
+              <p className="w-full text-center text-sm font-normal">No.</p>
+            </div>
+            <div className={`h-[50%] w-[calc(100%+2px)] ${NOMOR_CELL_BOX}`}>
+              <div className="flex justify-center">
+                <Checkbox
+                  checked={isAllSelected}
+                  onCheckedChange={handleSelectAll}
+                  id="header-checkbox"
+                />
+              </div>
+              <div
+                title="CLEAR FILTER"
+                className="flex cursor-pointer items-center justify-center"
+                onClick={handleClearAllFilters}
+              >
+                <FaTimes className="bg-red-500 text-white" />
+              </div>
             </div>
           </div>
         ),
-        renderCell: (props: any) => {
-          const rowIndex = rows.findIndex((row) => row.id === props.row.id);
-          return (
-            <div className="flex h-full w-full cursor-pointer items-center justify-center text-sm">
-              {rowIndex + 1}
-            </div>
-          );
-        }
-      },
-      {
-        key: 'select',
-        name: '',
-        width: 50,
-        headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-            <div className="headers-cell h-[50%]"></div>
-            <div className="flex h-[50%] w-full items-center justify-center">
+        renderCell: ({ row, rowIdx }) => (
+          <div
+            className={`-ml-[5px] h-full w-[calc(100%+9px)] cursor-pointer ${NOMOR_CELL_BOX}`}
+          >
+            <div className="flex justify-center">
               <Checkbox
-                checked={isAllSelected}
-                onCheckedChange={() => handleSelectAll()}
-                id="header-checkbox"
-                className="mb-2"
+                checked={checkedRows.has(row.id)}
+                onCheckedChange={() => handleRowSelect(row.id)}
+                id={`row-checkbox-${row.id}`}
               />
             </div>
-          </div>
-        ),
-        renderCell: ({ row }: { row: IAsalKapal }) => (
-          <div className="flex h-full items-center justify-center">
-            <Checkbox
-              checked={checkedRows.has(row.id)}
-              onCheckedChange={() => handleRowSelect(row.id)}
-              id={`row-checkbox-${row.id}`}
-            />
+            <div className="flex justify-center text-sm">
+              {(minVisiblePage - 1) * filters.limit + rowIdx + 1}
+            </div>
           </div>
         )
       },
 
       {
-        key: 'cabang',
-        name: 'cabang',
+        key: 'statusaktif',
+        name: 'Status Aktif',
         resizable: true,
         draggable: true,
-        width: 150,
+        width: 100,
         headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-            <div
-              className="headers-cell h-[50%]"
-              onClick={() => handleSort('cabang')}
-              onContextMenu={(event) =>
-                setContextMenu(handleContextMenu(event))
+        renderHeaderCell: () =>
+          sortableHeader(
+            'statusaktif',
+            'Status Aktif',
+            <FilterOptions
+              key={`statusaktif-${filterResetKey}`}
+              columnKey="statusaktif"
+              endpoint="parameter"
+              value="id"
+              label="text"
+              filterBy={{ grp: 'STATUS AKTIF', subgrp: 'STATUS AKTIF' }}
+              onChange={(value) =>
+                handleFilterInputChange('statusaktif', value)
               }
+            />
+          ),
+        renderCell: ({ row }) => {
+          const memo = parseMemo(row.memo);
+          if (!memo) {
+            return (
+              <div title="N/A" className="text-xs text-gray-500">
+                N/A
+              </div>
+            );
+          }
+          return (
+            <div
+              title={memo.MEMO}
+              className="flex h-full w-full items-center justify-center py-1"
             >
-              <p
-                className={`text-sm ${
-                  filters.sortBy === 'cabang' ? 'font-bold' : 'font-normal'
-                }`}
+              <div
+                className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
+                style={{
+                  backgroundColor: memo.WARNA,
+                  color: memo.WARNATULISAN,
+                  padding: '2px 6px',
+                  borderRadius: '2px',
+                  textAlign: 'left',
+                  fontWeight: '600'
+                }}
               >
-                Cabang
-              </p>
-              <div className="ml-2">
-                {filters.sortBy === 'cabang' &&
-                filters.sortDirection === 'asc' ? (
-                  <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'cabang' &&
-                  filters.sortDirection === 'desc' ? (
-                  <FaSortDown className="font-bold" />
-                ) : (
-                  <FaSort className="text-zinc-400" />
-                )}
+                <p style={{ fontSize: '13px', color: memo.WARNATULISAN }}>
+                  {memo.SINGKATAN}
+                </p>
               </div>
             </div>
-
-            <div className="relative h-[50%] w-full px-1">
-              <FilterInput
-                colKey="cabang"
-                value={filters.filters.cabang || ''}
-                onChange={(value) => handleFilterInputChange('cabang', value)}
-                onClear={() => handleClearFilter('cabang')}
-                inputRef={(el) => {
-                  inputColRefs.current['cabang'] = el;
-                }}
-              />
-            </div>
-          </div>
-        ),
-        renderCell: (props: any) => {
-          const columnFilter = filters.filters.cabang || '';
-          const cellValue = props.row.cabang || '';
-          return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
           );
         }
       },
-      {
-        key: 'keterangan',
-        name: 'Keterangan',
-        resizable: true,
-        draggable: true,
-        width: 250,
-        headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-            <div
-              className="headers-cell h-[50%]"
-              onClick={() => handleSort('keterangan')}
-              onContextMenu={(event) =>
-                setContextMenu(handleContextMenu(event))
-              }
-            >
-              <p
-                className={`text-sm ${
-                  filters.sortBy === 'keterangan' ? 'font-bold' : 'font-normal'
-                }`}
-              >
-                Keterangan
-              </p>
-              <div className="ml-2">
-                {filters.sortBy === 'keterangan' &&
-                filters.sortDirection === 'asc' ? (
-                  <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'keterangan' &&
-                  filters.sortDirection === 'desc' ? (
-                  <FaSortDown className="font-bold" />
-                ) : (
-                  <FaSort className="text-zinc-400" />
-                )}
-              </div>
-            </div>
-
-            <div className="relative h-[50%] w-full px-1">
-              <FilterInput
-                colKey="keterangan"
-                value={filters.filters.keterangan || ''}
-                onChange={(value) =>
-                  handleFilterInputChange('keterangan', value)
-                }
-                onClear={() => handleClearFilter('keterangan')}
-                inputRef={(el) => {
-                  inputColRefs.current['keterangan'] = el;
-                }}
-              />
-            </div>
-          </div>
-        ),
-        renderCell: (props: any) => {
-          const columnFilter = filters.filters.keterangan || '';
-          const cellValue = props.row.keterangan || '';
-          return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          );
-        }
-      },
-      {
-        key: 'container',
-        name: 'container',
-        resizable: true,
-        draggable: true,
-        width: 150,
-        headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-            <div
-              className="headers-cell h-[50%]"
-              onClick={() => handleSort('container')}
-              onContextMenu={(event) =>
-                setContextMenu(handleContextMenu(event))
-              }
-            >
-              <p
-                className={`text-sm ${
-                  filters.sortBy === 'container' ? 'font-bold' : 'font-normal'
-                }`}
-              >
-                Container
-              </p>
-              <div className="ml-2">
-                {filters.sortBy === 'container' &&
-                filters.sortDirection === 'asc' ? (
-                  <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'container' &&
-                  filters.sortDirection === 'desc' ? (
-                  <FaSortDown className="font-bold" />
-                ) : (
-                  <FaSort className="text-zinc-400" />
-                )}
-              </div>
-            </div>
-
-            <div className="relative h-[50%] w-full px-1">
-              <FilterInput
-                colKey="container"
-                value={filters.filters.container || ''}
-                onChange={(value) =>
-                  handleFilterInputChange('container', value)
-                }
-                onClear={() => handleClearFilter('container')}
-                inputRef={(el) => {
-                  inputColRefs.current['container'] = el;
-                }}
-              />
-            </div>
-          </div>
-        ),
-        renderCell: (props: any) => {
-          const columnFilter = filters.filters.container || '';
-          const cellValue = props.row.container || '';
-          return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{cellValue}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          );
-        }
-      },
+      textColumn('cabang', 'Cabang', 150),
+      textColumn('keterangan', 'Keterangan', 250),
+      textColumn('container', 'Container', 150),
       {
         key: 'nominal',
         name: 'Nominal',
@@ -716,915 +695,937 @@ const GridAsalKapal = () => {
         draggable: true,
         width: 150,
         headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-            <div
-              className="headers-cell h-[50%] px-8"
-              onClick={() => handleSort('nominal')}
-              onContextMenu={(event) =>
-                setContextMenu(handleContextMenu(event))
-              }
-            >
-              <p
-                className={`text-sm ${
-                  filters.sortBy === 'nominal' ? 'font-bold' : 'font-normal'
-                }`}
-              >
-                Nominal
-              </p>
-              <div className="ml-2">
-                {filters.sortBy === 'nominal' &&
-                filters.sortDirection === 'asc' ? (
-                  <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'nominal' &&
-                  filters.sortDirection === 'desc' ? (
-                  <FaSortDown className="font-bold" />
-                ) : (
-                  <FaSort className="text-zinc-400" />
-                )}
-              </div>
-            </div>
-            <div className="relative h-[50%] w-full px-1">
-              <FilterInput
-                colKey="nominal"
-                value={filters.filters.nominal || ''}
-                onChange={(value) => handleFilterInputChange('nominal', value)}
-                onClear={() => handleClearFilter('nominal')}
-                inputRef={(el) => {
-                  inputColRefs.current['nominal'] = el;
-                }}
-              />
-            </div>
-          </div>
-        ),
-        renderCell: (props: any) => {
-          const columnFilter = filters.filters.nominal || '';
+        renderHeaderCell: () =>
+          sortableHeader('nominal', 'Nominal', filterInput('nominal')),
+        renderCell: ({ row }) => {
           const cellValue =
-            props.row.nominal != null ? formatCurrency(props.row.nominal) : '';
+            row.nominal != null && row.nominal !== ''
+              ? formatCurrency(row.nominal)
+              : '';
           return (
-            <TooltipProvider delayDuration={0}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="m-0 flex h-full cursor-pointer items-center justify-end p-0 text-sm">
-                    {highlightText(cellValue, filters.search, columnFilter)}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent
-                  side="right"
-                  className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                >
-                  <p>{formatCurrency(cellValue)}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          );
-        }
-      },
-      {
-        key: 'statusaktif',
-        name: 'STATUS AKTIF',
-        resizable: true,
-        draggable: true,
-        width: 150,
-        headerCellClass: 'column-headers',
-        renderHeaderCell: (column: any) => {
-          return (
-            <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-              <div
-                className="headers-cell h-[50%]"
-                onClick={() => handleSort('statusaktif')}
-                onContextMenu={(event) =>
-                  setContextMenu(handleContextMenu(event))
-                }
-              >
-                <p
-                  className={`text-sm ${
-                    filters.sortBy === 'statusaktif'
-                      ? 'font-bold'
-                      : 'font-normal'
-                  }`}
-                >
-                  Status Aktif
-                </p>
-                <div className="ml-2">
-                  {filters.sortBy === 'statusaktif' &&
-                  filters.sortDirection === 'asc' ? (
-                    <FaSortUp className="font-bold" />
-                  ) : filters.sortBy === 'statusaktif' &&
-                    filters.sortDirection === 'desc' ? (
-                    <FaSortDown className="font-bold" />
-                  ) : (
-                    <FaSort className="text-zinc-400" />
-                  )}
-                </div>
-              </div>
-              <div className="relative h-[50%] w-full px-1">
-                <FilterOptions
-                  columnKey={column.column.key}
-                  endpoint="parameter"
-                  value="id"
-                  label="text"
-                  filterBy={{ grp: 'STATUS AKTIF', subgrp: 'STATUS AKTIF' }}
-                  selectedValue={filters.filters.statusaktif}
-                  onChange={(value) =>
-                    handleColumnFilterChange('statusaktif', value)
-                  } // Menangani perubahan nilai di parent
-                />
-              </div>
-            </div>
-          );
-        },
-        renderCell: (props: any) => {
-          const memoData = props.row.memo ? JSON.parse(props.row.memo) : null;
-          if (memoData) {
-            return (
-              <TooltipProvider delayDuration={0}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <div className="flex h-full w-full items-center justify-center py-1">
-                      <div
-                        className="m-0 flex h-full w-fit cursor-pointer items-center justify-center p-0"
-                        style={{
-                          backgroundColor: memoData.WARNA,
-                          color: memoData.WARNATULISAN,
-                          padding: '2px 6px',
-                          borderRadius: '2px',
-                          textAlign: 'left',
-                          fontWeight: '600'
-                        }}
-                      >
-                        <p style={{ fontSize: '13px' }}>{memoData.SINGKATAN}</p>
-                      </div>
-                    </div>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="right"
-                    className="rounded-none border border-zinc-400 bg-white text-sm text-zinc-900"
-                  >
-                    <p>{memoData.MEMO}</p>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            );
-          }
-
-          return <div className="text-xs text-gray-500">N/A</div>; // Tampilkan 'N/A' jika memo tidak tersedia
-        }
-      },
-      {
-        key: 'created_at',
-        name: 'Created At',
-        resizable: true,
-        draggable: true,
-        headerCellClass: 'column-headers',
-        width: 250,
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
             <div
-              className="headers-cell h-[50%]"
-              onClick={() => handleSort('created_at')}
-              onContextMenu={(event) =>
-                setContextMenu(handleContextMenu(event))
-              }
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center justify-end p-0 text-sm"
             >
-              <p
-                className={`text-sm ${
-                  filters.sortBy === 'created_at' ? 'font-bold' : 'font-normal'
-                }`}
-              >
-                Created At
-              </p>
-              <div className="ml-2">
-                {filters.sortBy === 'created_at' &&
-                filters.sortDirection === 'asc' ? (
-                  <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'created_at' &&
-                  filters.sortDirection === 'desc' ? (
-                  <FaSortDown className="font-bold" />
-                ) : (
-                  <FaSort className="text-zinc-400" />
-                )}
-              </div>
-            </div>
-
-            <div className="relative h-[50%] w-full px-1">
-              <Input
-                ref={(el) => {
-                  inputColRefs.current['created_at'] = el;
-                }}
-                className="filter-input z-[999999] h-8 rounded-none"
-                value={filters.filters.created_at.toUpperCase() || ''}
-                onChange={(e) => {
-                  const value = e.target.value.toUpperCase();
-                  handleColumnFilterChange('created_at', value);
-                }}
-              />
-              {filters.filters.created_at && (
-                <button
-                  className="absolute right-2 top-2 text-xs text-gray-500"
-                  onClick={() => handleColumnFilterChange('created_at', '')}
-                  type="button"
-                >
-                  <FaTimes />
-                </button>
-              )}
-            </div>
-          </div>
-        ),
-        renderCell: (props: any) => {
-          const columnFilter = filters.filters.created_at || '';
-          return (
-            <div className="m-0 flex h-full w-full cursor-pointer items-center p-0 text-sm">
               {highlightText(
-                props.row.created_at || '',
+                cellValue,
                 filters.search,
-                columnFilter
+                filters.filters.nominal
               )}
             </div>
           );
         }
       },
-      {
-        key: 'updated_at',
-        name: 'Updated At',
-        resizable: true,
-        draggable: true,
-
-        headerCellClass: 'column-headers',
-
-        width: 250,
-        renderHeaderCell: (column: any) => (
-          <div className="flex h-full cursor-pointer flex-col items-center gap-1">
-            <div
-              className="headers-cell h-[50%]"
-              onClick={() => handleSort('updated_at')}
-              onContextMenu={(event) =>
-                setContextMenu(handleContextMenu(event))
-              }
-            >
-              <p
-                className={`text-sm ${
-                  filters.sortBy === 'updated_at' ? 'font-bold' : 'font-normal'
-                }`}
-              >
-                Updated At
-              </p>
-              <div className="ml-2">
-                {filters.sortBy === 'updated_at' &&
-                filters.sortDirection === 'asc' ? (
-                  <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'updated_at' &&
-                  filters.sortDirection === 'desc' ? (
-                  <FaSortDown className="font-bold" />
-                ) : (
-                  <FaSort className="text-zinc-400" />
-                )}
-              </div>
-            </div>
-
-            <div className="relative h-[50%] w-full px-1">
-              <Input
-                ref={(el) => {
-                  inputColRefs.current['created_at'] = el;
-                }}
-                className="filter-input z-[999999] h-8 rounded-none"
-                value={filters.filters.updated_at.toUpperCase() || ''}
-                onChange={(e) => {
-                  const value = e.target.value.toUpperCase();
-                  handleColumnFilterChange('updated_at', value);
-                }}
-              />
-              {filters.filters.updated_at && (
-                <button
-                  className="absolute right-2 top-2 text-xs text-gray-500"
-                  onClick={() => handleColumnFilterChange('updated_at', '')}
-                  type="button"
-                >
-                  <FaTimes />
-                </button>
-              )}
-            </div>
-          </div>
-        ),
-        renderCell: (props: any) => {
-          const columnFilter = filters.filters.updated_at || '';
-          return (
-            <div className="m-0 flex h-full w-full cursor-pointer items-center p-0 text-sm">
-              {highlightText(
-                props.row.updated_at || '',
-                filters.search,
-                columnFilter
-              )}
-            </div>
-          );
-        }
-      }
+      textColumn('modifiedby', 'Modified By', 120),
+      textColumn('created_at', 'Created At', 170),
+      textColumn('updated_at', 'Updated At', 170)
     ];
-  }, [filters, rows, checkedRows]);
-
-  const onColumnResize = (index: number, width: number) => {
-    // 1) Dapatkan key kolom yang di-resize
-    const columnKey = columns[columnsOrder[index]].key;
-
-    // 2) Update state width seketika (biar kolom langsung responsif)
-    const newWidthMap = { ...columnsWidth, [columnKey]: width };
-    setColumnsWidth(newWidthMap);
-
-    // 3) Bersihkan timeout sebelumnya agar tidak menumpuk
-    if (resizeDebounceTimeout.current) {
-      clearTimeout(resizeDebounceTimeout.current);
-    }
-
-    // 4) Set ulang timer: hanya ketika 300ms sejak resize terakhir berlalu,
-    //    saveGridConfig akan dipanggil
-    resizeDebounceTimeout.current = setTimeout(() => {
-      saveGridConfig(user.id, 'GridAsalKapal', [...columnsOrder], newWidthMap);
-    }, 300);
-  };
-  const onColumnsReorder = (sourceKey: string, targetKey: string) => {
-    setColumnsOrder((prevOrder) => {
-      const sourceIndex = prevOrder.findIndex(
-        (index) => columns[index].key === sourceKey
-      );
-      const targetIndex = prevOrder.findIndex(
-        (index) => columns[index].key === targetKey
-      );
-
-      const newOrder = [...prevOrder];
-      newOrder.splice(targetIndex, 0, newOrder.splice(sourceIndex, 1)[0]);
-
-      saveGridConfig(user.id, 'GridAsalKapal', [...newOrder], columnsWidth);
-      return newOrder;
-    });
-  };
-  function isAtTop({ currentTarget }: React.UIEvent<HTMLDivElement>): boolean {
-    return currentTarget.scrollTop <= 10;
-  }
-  function isAtBottom(event: React.UIEvent<HTMLDivElement>): boolean {
-    const { currentTarget } = event;
-    if (!currentTarget) return false;
-
-    return (
-      currentTarget.scrollTop + currentTarget.clientHeight >=
-      currentTarget.scrollHeight - 2
-    );
-  }
-  async function handleScroll(event: React.UIEvent<HTMLDivElement>) {
-    if (isLoadingAsalKapal || !hasMore || rows.length === 0) return;
-
-    const findUnfetchedPage = (pageOffset: number) => {
-      let page = currentPage + pageOffset;
-      while (page > 0 && fetchedPages.has(page)) {
-        page += pageOffset;
-      }
-      return page > 0 ? page : null;
-    };
-
-    if (isAtBottom(event)) {
-      const nextPage = findUnfetchedPage(1);
-
-      if (nextPage && nextPage <= totalPages && !fetchedPages.has(nextPage)) {
-        setCurrentPage(nextPage);
-        setIsAllSelected(false);
-      }
-    }
-
-    if (isAtTop(event)) {
-      const prevPage = findUnfetchedPage(-1);
-      if (prevPage && !fetchedPages.has(prevPage)) {
-        setCurrentPage(prevPage);
-      }
-    }
-  }
-
-  function handleCellClick(args: { row: IAsalKapal }) {
-    const clickedRow = args.row;
-    //
-
-    if (!clickedRow) return;
-    const rowIndex = rows.findIndex((r) => r.id === clickedRow.id);
-    if (rowIndex !== -1) {
-      setSelectedRow(rowIndex);
-    }
-  }
-  async function handleKeyDown(
-    args: CellKeyDownArgs<IAsalKapal>,
-    event: React.KeyboardEvent
-  ) {
-    const visibleRowCount = 10;
-    const firstDataRowIndex = 0;
-    const selectedRowId = rows[selectedRow]?.id;
-
-    if (event.key === 'ArrowDown') {
-      setSelectedRow((prev) => {
-        if (prev === null) return firstDataRowIndex;
-        const nextRow = Math.min(prev + 1, rows.length - 1);
-        return nextRow;
-      });
-    } else if (event.key === 'ArrowUp') {
-      setSelectedRow((prev) => {
-        if (prev === null) return firstDataRowIndex;
-        const newRow = Math.max(prev - 1, firstDataRowIndex);
-        return newRow;
-      });
-    } else if (event.key === 'ArrowRight') {
-      setSelectedCol((prev) => {
-        return Math.min(prev + 1, columns.length - 1);
-      });
-    } else if (event.key === 'ArrowLeft') {
-      setSelectedCol((prev) => {
-        return Math.max(prev - 1, 0);
-      });
-    } else if (event.key === 'PageDown') {
-      setSelectedRow((prev) => {
-        if (prev === null) return firstDataRowIndex;
-
-        const nextRow = Math.min(prev + visibleRowCount - 2, rows.length - 1);
-        return nextRow;
-      });
-    } else if (event.key === 'PageUp') {
-      setSelectedRow((prev) => {
-        if (prev === null) return firstDataRowIndex;
-
-        const newRow = Math.max(prev - visibleRowCount + 2, firstDataRowIndex);
-        return newRow;
-      });
-    } else if (event.key === ' ') {
-      // Handle spacebar keydown to toggle row selection
-      if (selectedRowId !== undefined) {
-        handleRowSelect(selectedRowId); // Toggling the selection of the row
-      }
-    }
-  }
-  const onSuccess = async (
-    indexOnPage: any,
-    pageNumber: any,
-    keepOpenModal: any = false
-  ) => {
-    dispatch(setClearLookup(true));
-    clearError();
-
-    try {
-      if (keepOpenModal) {
-        forms.reset();
-        setPopOver(true);
-      } else {
-        forms.reset();
-        setPopOver(false);
-        setIsFetchingManually(true);
-      }
-      if (mode !== 'delete') {
-        const response = await api2.get(`/redis/get/asalkapal-allItems`);
-        // Set the rows only if the data has changed
-        if (JSON.stringify(response.data) !== JSON.stringify(rows)) {
-          setRows(response.data);
-          setIsDataUpdated(true);
-          setCurrentPage(pageNumber);
-          setFetchedPages(new Set([pageNumber]));
-          setSelectedRow(indexOnPage);
-          setTimeout(() => {
-            gridRef?.current?.selectCell({
-              rowIdx: indexOnPage,
-              idx: 1
-            });
-          }, 200);
-        }
-      }
-
-      setIsDataUpdated(false);
-    } catch (error) {
-      console.error('Error during onSuccess:', error);
-      setIsFetchingManually(false);
-      setIsDataUpdated(false);
-    }
-  };
-  const onSubmit = async (values: AsalKapalInput, keepOpenModal = false) => {
-    const selectedRowId = rows[selectedRow]?.id;
-    // InputCurrency menyimpan nominal berformat ribuan (mis. "30,000.00").
-    // Kolom DB bertipe numeric, jadi kirim angka bersih tanpa koma agar insert
-    // tidak gagal (500) di PostgreSQL.
-    const payload = {
-      ...values,
-      nominal: String(parseCurrency(String(values.nominal ?? '')))
-    };
-    try {
-      dispatch(setProcessing());
-      if (mode === 'delete') {
-        if (selectedRowId) {
-          await deleteAsalKapal(selectedRowId as unknown as string, {
-            onSuccess: () => {
-              setPopOver(false);
-              setRows((prevRows) =>
-                prevRows.filter((row) => row.id !== selectedRowId)
-              );
-              if (selectedRow === 0) {
-                setSelectedRow(selectedRow);
-                gridRef?.current?.selectCell({ rowIdx: selectedRow, idx: 1 });
-              } else {
-                setSelectedRow(selectedRow - 1);
-                gridRef?.current?.selectCell({
-                  rowIdx: selectedRow - 1,
-                  idx: 1
-                });
-              }
-            }
-          });
-        }
-        return;
-      }
-      if (mode === 'add') {
-        const newOrder = await createAsalKapal(
-          {
-            ...payload,
-            ...filters // Kirim filter ke body/payload
-          },
-          {
-            onSuccess: (data) =>
-              onSuccess(data.itemIndex, data.pageNumber, keepOpenModal)
-          }
-        );
-
-        if (newOrder !== undefined && newOrder !== null) {
-        }
-        return;
-      }
-      if (selectedRowId && mode === 'edit') {
-        await updateAsalKapal(
-          {
-            id: selectedRowId as unknown as string,
-            fields: { ...payload, ...filters }
-          },
-          { onSuccess: (data) => onSuccess(data.itemIndex, data.pageNumber) }
-        );
-        queryClient.invalidateQueries('asalkapal');
-      }
-    } catch (error: any) {
-      if (error?.response?.status !== 400) {
-        console.error(error);
-      }
-    } finally {
-      dispatch(setProcessed());
-    }
-  };
-
-  const handleEdit = () => {
-    if (selectedRow !== null) {
-      const rowData = rows[selectedRow];
-      setPopOver(true);
-      setMode('edit');
-    }
-  };
-  const handleDelete = () => {
-    if (selectedRow !== null) {
-      setMode('delete');
-      setPopOver(true);
-    }
-    //  else {
-    //   // Alert()
-    //   // pass;
-    // }
-  };
-  const handleView = () => {
-    if (selectedRow !== null) {
-      setMode('view');
-      setPopOver(true);
-    }
-  };
-
-  // const handleExport = async () => {
-  //   try {
-  //     const { page, limit, ...filtersWithoutLimit } = filters;
-
-  //     const response = await exportMenuFn(filtersWithoutLimit); // Kirim data tanpa pagination
-
-  //     // Buat link untuk mendownload file
-  //     const link = document.createElement('a');
-  //     const url = window.URL.createObjectURL(response);
-  //     link.href = url;
-  //     link.download = `laporan_menu${Date.now()}.xlsx`; // Nama file yang diunduh
-  //     link.click(); // Trigger download
-
-  //     // Revoke URL setelah download
-  //     window.URL.revokeObjectURL(url);
-  //   } catch (error) {
-  //     console.error('Error exporting user data:', error);
-  //   }
-  // };
-
-  // const handleExportBySelect = async () => {
-  //   if (checkedRows.size === 0) {
-  //     alert({
-  //       title: 'PILIH DATA YANG INGIN DI CETAK!',
-  //       variant: 'danger',
-  //       submitText: 'OK'
-  //     });
-  //     return; // Stop execution if no rows are selected
-  //   }
-
-  //   // Mengubah checkedRows menjadi format JSON
-  //   const jsonCheckedRows = Array.from(checkedRows).map((id) => ({ id }));
-  //   try {
-  //     const response = await exportMenuBySelectFn(jsonCheckedRows);
-
-  //     // Buat link untuk mendownload file
-  //     const link = document.createElement('a');
-  //     const url = window.URL.createObjectURL(response);
-  //     link.href = url;
-  //     link.download = `laporan_menu${Date.now()}.xlsx`; // Nama file yang diunduh
-  //     link.click(); // Trigger download
-
-  //     // Revoke URL setelah download
-  //     window.URL.revokeObjectURL(url);
-  //   } catch (error) {
-  //     console.error('Error exporting menu data:', error);
-  //     alert({
-  //       title: 'Failed to generate the export. Please try again.',
-  //       variant: 'danger',
-  //       submitText: 'OK'
-  //     });
-  //   }
-  // };
-
-  const handleReport = async () => {
-    try {
-      dispatch(setProcessing());
-      const now = new Date();
-      const pad = (n: any) => n.toString().padStart(2, '0');
-      const tglcetak = `${pad(now.getDate())}-${pad(
-        now.getMonth() + 1
-      )}-${now.getFullYear()} ${pad(now.getHours())}:${pad(
-        now.getMinutes()
-      )}:${pad(now.getSeconds())}`;
-      const { page, limit, ...filtersWithoutLimit } = filters;
-      const response = await getAsalKapalFn(filtersWithoutLimit);
-      const reportRows = response.data.map((row) => ({
-        ...row,
-        judullaporan: 'Laporan Asal Kapal',
-        usercetak: user.username,
-        tglcetak: tglcetak,
-        judul: 'PT.TRANSPORINDO AGUNG SEJAHTERA'
-      }));
-      sessionStorage.setItem(
-        'filtersWithoutLimit',
-        JSON.stringify(filtersWithoutLimit)
-      );
-      // Dynamically import Stimulsoft and generate the PDF report
-      import('stimulsoft-reports-js/Scripts/stimulsoft.blockly.editor')
-        .then((module) => {
-          const { Stimulsoft } = module;
-          Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-            '/fonts/tahoma.ttf',
-            'Tahoma'
-          ); // Regular
-          Stimulsoft.Base.StiFontCollection.addOpentypeFontFile(
-            '/fonts/tahomabd.ttf',
-            'Tahoma'
-          ); // Bold
-          Stimulsoft.Base.StiLicense.Key =
-            '6vJhGtLLLz2GNviWmUTrhSqnOItdDwjBylQzQcAOiHksEid1Z5nN/hHQewjPL/4/AvyNDbkXgG4Am2U6dyA8Ksinqp' +
-            '6agGqoHp+1KM7oJE6CKQoPaV4cFbxKeYmKyyqjF1F1hZPDg4RXFcnEaYAPj/QLdRHR5ScQUcgxpDkBVw8XpueaSFBs' +
-            'JVQs/daqfpFiipF1qfM9mtX96dlxid+K/2bKp+e5f5hJ8s2CZvvZYXJAGoeRd6iZfota7blbsgoLTeY/sMtPR2yutv' +
-            'gE9TafuTEhj0aszGipI9PgH+A/i5GfSPAQel9kPQaIQiLw4fNblFZTXvcrTUjxsx0oyGYhXslAAogi3PILS/DpymQQ' +
-            '0XskLbikFsk1hxoN5w9X+tq8WR6+T9giI03Wiqey+h8LNz6K35P2NJQ3WLn71mqOEb9YEUoKDReTzMLCA1yJoKia6Y' +
-            'JuDgUf1qamN7rRICPVd0wQpinqLYjPpgNPiVqrkGW0CQPZ2SE2tN4uFRIWw45/IITQl0v9ClCkO/gwUtwtuugegrqs' +
-            'e0EZ5j2V4a1XDmVuJaS33pAVLoUgK0M8RG72';
-
-          const report = new Stimulsoft.Report.StiReport();
-          const dataSet = new Stimulsoft.System.Data.DataSet('Data');
-
-          // Load the report template (MRT file)
-          report.loadFile('/reports/LaporanAsalKapal.mrt');
-          report.dictionary.dataSources.clear();
-          dataSet.readJson({ data: reportRows });
-          report.regData(dataSet.dataSetName, '', dataSet);
-          report.dictionary.synchronize();
-
-          // Render the report asynchronously
-          report.renderAsync(() => {
-            // Export the report to PDF asynchronously
-            report.exportDocumentAsync((pdfData: any) => {
-              const pdfBlob = new Blob([new Uint8Array(pdfData)], {
-                type: 'application/pdf'
-              });
-              const pdfUrl = URL.createObjectURL(pdfBlob);
-
-              // Store the Blob URL in sessionStorage
-              sessionStorage.setItem('pdfUrl', pdfUrl);
-
-              // Navigate to the report page
-              window.open('/reports/laporanasalkapal', '_blank');
-            }, Stimulsoft.Report.StiExportFormat.Pdf);
-          });
-        })
-        .catch((error) => {
-          console.error('Failed to load Stimulsoft:', error);
-        });
-    } catch (error) {
-      dispatch(setProcessed());
-    } finally {
-      dispatch(setProcessed());
-    }
-  };
-
-  // const handleReportBySelect = async () => {
-  //   if (checkedRows.size === 0) {
-  //     alert({
-  //       title: 'PILIH DATA YANG INGIN DI CETAK!',
-  //       variant: 'danger',
-  //       submitText: 'OK'
-  //     });
-  //     return; // Stop execution if no rows are selected
-  //   }
-
-  //   const jsonCheckedRows = Array.from(checkedRows).map((id) => ({ id }));
-  //   try {
-  //     const response = await reportMenuBySelectFn(jsonCheckedRows);
-  //     const reportRows = response.map((row: any) => ({
-  //       ...row,
-  //       judullaporan: 'Laporan Menu',
-  //       usercetak: user.username,
-  //       tglcetak: new Date().toLocaleDateString(),
-  //       judul: 'PT.TRANSPORINDO AGUNG SEJAHTERA'
-  //     }));
-  //     dispatch(setReportData(reportRows));
-  //     window.open('/reports/menu', '_blank');
-  //   } catch (error) {
-  //     console.error('Error generating report:', error);
-  //     alert({
-  //       title: 'Failed to generate the report. Please try again.',
-  //       variant: 'danger',
-  //       submitText: 'OK'
-  //     });
-  //   }
-  // };
-
-  document.querySelectorAll('.column-headers').forEach((element) => {
-    element.classList.remove('c1kqdw7y7-0-0-beta-47');
-  });
-  function getRowClass(row: IAsalKapal) {
-    const rowIndex = rows.findIndex((r) => r.id === row.id);
-    return rowIndex === selectedRow ? 'selected-row' : '';
-  }
-
-  function rowKeyGetter(row: IAsalKapal) {
-    return row.id;
-  }
-
-  const handleClose = () => {
-    setPopOver(false);
-    setMode('');
-
-    clearError();
-
-    forms.reset();
-  };
-
-  const statusAktifDefaultRef = useRef<{ id: string; text: string } | null>(
-    null
-  );
-
-  const resetAddForm = async () => {
-    let aktif = statusAktifDefaultRef.current;
-    if (!aktif) {
-      try {
-        const res = await api2.get('/parameter', {
-          params: { grp: 'status aktif' }
-        });
-        const params: any[] = res?.data?.data ?? res?.data ?? [];
-        const row =
-          params.find((p) => p?.default === 'YA') ??
-          params.find((p) => String(p?.text).toUpperCase() === 'AKTIF');
-        aktif = row
-          ? { id: String(row.id), text: row.text ?? 'AKTIF' }
-          : { id: '', text: '' };
-        statusAktifDefaultRef.current = aktif;
-      } catch (e) {
-        console.error('Gagal mengambil default STATUS AKTIF:', e);
-        aktif = { id: '', text: '' };
-      }
-    }
-    forms.reset({
-      nominal: undefined,
-      keterangan: '',
-      statusaktif: aktif.id,
-      statusaktif_nama: aktif.text,
-      cabang_id: '',
-      container_id: ''
-    });
-  };
-
-  const handleAdd = async () => {
-    try {
-      // Jalankan API sinkronisasi
-      const syncResponse = await syncAcosFn();
-      setMode('add');
-
-      setPopOver(true);
-
-      await resetAddForm();
-    } catch (error) {
-      console.error('Error syncing ACOS:', error);
-    }
-  };
-
-  const handleClickOutside = (event: MouseEvent) => {
-    if (
-      contextMenuRef.current &&
-      !contextMenuRef.current.contains(event.target as Node)
-    ) {
-      setContextMenu(null);
-    }
-  };
+  }, [
+    filters,
+    checkedRows,
+    isAllSelected,
+    minVisiblePage,
+    filterResetKey,
+    handleSort,
+    handleFilterInputChange,
+    handleClearFilter,
+    handleClearAllFilters,
+    handleSelectAll,
+    handleRowSelect
+  ]);
 
   const orderedColumns = useMemo(() => {
-    if (Array.isArray(columnsOrder) && columnsOrder.length > 0) {
-      // filter key columns dengan key yg ada di columnsWidth
-      const filteredColumns = columns.filter((col) =>
-        Object.prototype.hasOwnProperty.call(columnsWidth, col.key)
-      );
-      // Mapping dan filter untuk menghindari undefined
+    if (columnsOrder.length > 0) {
       return columnsOrder
-        .map((orderIndex) => filteredColumns[orderIndex])
+        .map((orderIndex) => columns[orderIndex])
         .filter((col) => col !== undefined);
     }
     return columns;
   }, [columns, columnsOrder]);
 
-  // Update properti width pada setiap kolom berdasarkan state columnsWidth
-  const finalColumns = useMemo(() => {
-    return orderedColumns.map((col) => ({
-      ...col,
-      width: columnsWidth[col.key] ?? col.width
+  const finalColumns = useMemo(
+    () =>
+      orderedColumns.map((col) => ({
+        ...col,
+        width: columnsWidth[col.key] ?? col.width
+      })),
+    [orderedColumns, columnsWidth]
+  );
+
+  const prefetchPages = useCallback<PrefetchFn>(
+    async (pagesToFetch, existingCache, knownTotalPages) => {
+      const cacheToCheck = existingCache ?? pageDataCache;
+      const maxPage = knownTotalPages ?? totalPages;
+      const generation = bufferGenerationRef.current;
+
+      const validPages = pagesToFetch.filter(
+        (page) =>
+          page >= 1 &&
+          page <= maxPage &&
+          !streamBufferRef.current.has(page) &&
+          !cacheToCheck.has(page) &&
+          !prefetchingPagesRef.current.has(page)
+      );
+      if (validPages.length === 0) return;
+
+      validPages.forEach((page) => prefetchingPagesRef.current.add(page));
+      await Promise.allSettled(
+        validPages.map(async (page) => {
+          try {
+            const result = await getAsalKapalFn({
+              ...filters,
+              page,
+              limit: filters.limit
+            });
+            if (
+              generation === bufferGenerationRef.current &&
+              result?.data?.length
+            ) {
+              const next = new Map(streamBufferRef.current);
+              next.set(page, result.data);
+              streamBufferRef.current = next;
+            }
+          } finally {
+            if (generation === bufferGenerationRef.current) {
+              prefetchingPagesRef.current.delete(page);
+            }
+          }
+        })
+      );
+    },
+    [filters, totalPages, pageDataCache]
+  );
+
+  useLayoutEffect(() => {
+    columnsRef.current = columns;
+    finalColumnsRef.current = finalColumns;
+    selectedCellKeyRef.current = selectedCellKey;
+    windowStateRef.current = { visiblePages, pageDataCache, totalPages };
+    prefetchPagesRef.current = prefetchPages;
+  });
+
+  const fetchPageWindow = async (pages: number[]) => {
+    const results = await Promise.all(
+      pages.map((page) =>
+        getAsalKapalFn({ ...filters, page, limit: filters.limit })
+      )
+    );
+    const cache: PageCache = new Map();
+    results.forEach((result, i) => {
+      if (result?.data?.length) cache.set(pages[i], result.data);
+    });
+    return { cache, pagination: results[results.length - 1]?.pagination };
+  };
+
+  const applyPagination = (pagination?: IMeta) => {
+    if (!pagination) return;
+    setTotalPages(Math.max(1, Number(pagination.totalPages) || 1));
+    setTotalItems(Number(pagination.totalItems) || 0);
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const searchValue = e.target.value;
+    cancelInFlight();
+    cancelPendingFilter();
+    pendingUpdates.current = {};
+    activeFilterInputRef.current = inputRef.current;
+    pendingSelectIdxRef.current = 1;
+
+    if (filters.filters.statusaktif) setFilterResetKey((key) => key + 1);
+    setInputValue(searchValue);
+    setFilters((prev) => ({
+      ...prev,
+      filters: { ...EMPTY_FILTERS },
+      search: searchValue,
+      page: 1
     }));
-  }, [orderedColumns, columnsWidth]);
+    setCheckedRows(new Set());
+    resetBufferingCache();
+  };
+
+  const handleClearInput = () => {
+    cancelInFlight();
+    cancelPendingFilter();
+    activeFilterInputRef.current = null;
+    pendingSelectIdxRef.current = 1;
+    setFilters((prev) => ({ ...prev, search: '', page: 1 }));
+    setInputValue('');
+    setCheckedRows(new Set());
+    resetBufferingCache();
+  };
+
+  const handleFilterRows = () => {
+    setIsFilteringRows(true);
+    setTimeout(() => setIsFilteringRows(false), 1000);
+  };
+
+  const currentColumnsOrder = () =>
+    columnsOrder.length > 0 ? [...columnsOrder] : columns.map((_, i) => i);
+
+  const onColumnResize = (index: number, width: number) => {
+    const columnKey = finalColumns[index]?.key;
+    if (!columnKey) return;
+
+    const newWidthMap = { ...columnsWidth, [columnKey]: width };
+    setColumnsWidth(newWidthMap);
+
+    if (resizeDebounceTimeout.current) {
+      clearTimeout(resizeDebounceTimeout.current);
+    }
+    const order = currentColumnsOrder();
+    resizeDebounceTimeout.current = setTimeout(() => {
+      saveGridConfig(String(userId), GRID_NAME, order, newWidthMap);
+    }, 300);
+  };
+
+  const onColumnsReorder = (sourceKey: string, targetKey: string) => {
+    const order = currentColumnsOrder();
+    const sourceIndex = order.findIndex(
+      (index) => columns[index]?.key === sourceKey
+    );
+    const targetIndex = order.findIndex(
+      (index) => columns[index]?.key === targetKey
+    );
+    if (sourceIndex < 0 || targetIndex < 0) return;
+
+    order.splice(targetIndex, 0, order.splice(sourceIndex, 1)[0]);
+    setColumnsOrder(order);
+    saveGridConfig(String(userId), GRID_NAME, order, columnsWidth);
+  };
+
+  const requestPage = (page: number) => {
+    scrollLockRef.current = true;
+    if (page !== currentPage) {
+      setCurrentPage(page);
+      return;
+    }
+    // Key query sama tidak memicu fetch ulang; lewati page 0 (disabled) dulu.
+    setCurrentPage(0);
+    setTimeout(() => setCurrentPage(page), 0);
+  };
+
+  const takeFromBuffer = (page: number, direction: 'down' | 'up') => {
+    const buffered = streamBufferRef.current.get(page);
+    if (!buffered) return false;
+
+    scrollLockRef.current = true;
+    const nextBuffer = new Map(streamBufferRef.current);
+    nextBuffer.delete(page);
+    streamBufferRef.current = nextBuffer;
+    shiftWindow(page, buffered, direction, visiblePages, pageDataCache);
+    setTimeout(() => {
+      scrollLockRef.current = false;
+    }, 50);
+    void prefetchPages(
+      direction === 'down' ? pageRange(page + 1, 1) : pageRange(page - 1, -1)
+    );
+    return true;
+  };
+
+  const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    if (isLoadingAsalKapal || rows.length === 0 || scrollLockRef.current) {
+      return;
+    }
+
+    const { currentTarget } = event;
+    const { scrollTop, clientHeight } = currentTarget;
+    if (Math.abs(scrollTop - lastScrollTopRef.current) <= 5) return;
+
+    lastScrollTopRef.current = scrollTop;
+    scrollContainerRef.current = currentTarget;
+
+    const firstVisibleRow = Math.floor(scrollTop / ROW_HEIGHT);
+    const lastVisibleRow = Math.floor((scrollTop + clientHeight) / ROW_HEIGHT);
+
+    if (rows.length - lastVisibleRow <= THRESHOLD_ROWS) {
+      const nextPage = Math.max(...visiblePages) + 1;
+      if (nextPage <= totalPages) {
+        if (takeFromBuffer(nextPage, 'down')) return;
+        if (!pageDataCache.has(nextPage)) {
+          requestPage(nextPage);
+          return;
+        }
+      }
+    }
+
+    if (firstVisibleRow <= THRESHOLD_ROWS) {
+      const prevPage = Math.min(...visiblePages) - 1;
+      if (prevPage < 1) return;
+      if (takeFromBuffer(prevPage, 'up')) return;
+      if (!pageDataCache.has(prevPage)) requestPage(prevPage);
+    }
+  };
+
+  const selectGridRow = (rowIdx: number) => {
+    if (rowIdx < 0 || rowIdx >= rows.length) return;
+    selectedRowRef.current = rowIdx;
+    setSelectedRow(rowIdx);
+  };
+
+  const handleCellClick = (args: CellClickArgs<IAsalKapal>) => {
+    selectGridRow(rows.findIndex((row) => row.id === args.row.id));
+  };
+
+  const handleSelectedCellChange = (args: CellSelectArgs<IAsalKapal>) => {
+    setSelectedCellKey(args.column.key);
+    if (!args.row) return;
+    selectGridRow(rows.findIndex((row) => row.id === args.row.id));
+  };
+
+  const focusCell = (rowIdx: number, idx: number) => {
+    gridRef.current?.scrollToCell?.({ rowIdx, idx });
+    gridRef.current?.selectCell?.({ rowIdx, idx });
+  };
+
+  const restoreInputFocus = (element?: HTMLElement | null) => {
+    if (!element) return;
+    const isInput = element instanceof HTMLInputElement;
+    const start = isInput ? element.selectionStart : null;
+    const end = isInput ? element.selectionEnd : null;
+
+    window.requestAnimationFrame(() => {
+      if (!document.contains(element)) return;
+      element.focus({ preventScroll: true });
+      if (isInput && start !== null && end !== null) {
+        element.setSelectionRange(start, end);
+      }
+    });
+  };
+
+  const currentColumnIdx = () => {
+    const idx = finalColumns.findIndex((col) => col.key === selectedCellKey);
+    return idx >= 0 ? idx : 0;
+  };
+
+  const moveSelectionBy = (delta: number, focusBackTo?: HTMLElement | null) => {
+    if (rows.length === 0) return;
+    interactionModeRef.current = 'keyboard';
+    const nextRow = Math.min(
+      Math.max(selectedRowRef.current + delta, 0),
+      rows.length - 1
+    );
+    selectedRowRef.current = nextRow;
+    focusCell(nextRow, currentColumnIdx());
+    restoreInputFocus(focusBackTo);
+  };
+
+  const selectColumn = (nextIdx: number, focusBackTo?: HTMLElement | null) => {
+    if (rows.length === 0 || finalColumns.length === 0) return;
+    const idx = Math.min(Math.max(nextIdx, 0), finalColumns.length - 1);
+    const key = finalColumns[idx]?.key;
+    if (key) setSelectedCellKey(String(key));
+
+    const rowIdx = Math.min(
+      Math.max(selectedRowRef.current, 0),
+      rows.length - 1
+    );
+    focusCell(rowIdx, idx);
+    restoreInputFocus(focusBackTo);
+  };
+
+  const handleGoToFirstPage = () => {
+    if (rows.length > 0 && visiblePages.includes(1) && pageDataCache.has(1)) {
+      selectGridRow(0);
+      focusCell(0, 0);
+      return;
+    }
+    jumpToFirstRef.current = true;
+    resetBufferingCache();
+  };
+
+  const handleGoToLastPage = async () => {
+    if (rows.length === 0 || scrollLockRef.current) return;
+    if (visiblePages.includes(totalPages) && pageDataCache.has(totalPages)) {
+      selectGridRow(rows.length - 1);
+      focusCell(rows.length - 1, 0);
+      return;
+    }
+
+    const startPage = Math.max(1, totalPages - WINDOW_SIZE + 1);
+    const pages = Array.from(
+      { length: totalPages - startPage + 1 },
+      (_, i) => startPage + i
+    );
+
+    scrollLockRef.current = true;
+    try {
+      const { cache, pagination } = await fetchPageWindow(pages);
+      clearStreamBuffer();
+      isPageTransitionRef.current = false;
+      jumpToLastRef.current = true;
+      applyPagination(pagination);
+      setShouldBulkFetch(false);
+      setVisiblePages(pages);
+      setPageDataCache(cache);
+      setCurrentPage(pages[pages.length - 1]);
+    } catch {
+      jumpToLastRef.current = false;
+    } finally {
+      scrollLockRef.current = false;
+    }
+  };
+
+  const handleGridKeyDownCapture = (
+    event: React.KeyboardEvent<HTMLElement>
+  ) => {
+    const target = event.target as HTMLElement | null;
+
+    if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(event.key)) {
+      interactionModeRef.current = 'keyboard';
+    }
+
+    if (event.ctrlKey && (event.key === 'Home' || event.key === 'End')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Home') {
+        handleGoToFirstPage();
+      } else {
+        void handleGoToLastPage();
+      }
+      return;
+    }
+
+    const isFilterInput =
+      target instanceof HTMLElement &&
+      target.classList.contains('filter-input');
+    const isGlobalSearchInput =
+      !!inputRef.current && target === inputRef.current;
+    if (!isFilterInput && !isGlobalSearchInput) return;
+
+    const actions: Record<string, () => void> = {
+      ArrowDown: () => moveSelectionBy(1, target),
+      ArrowUp: () => moveSelectionBy(-1, target),
+      PageDown: () => moveSelectionBy(KEYBOARD_PAGE_ROWS, target),
+      PageUp: () => moveSelectionBy(-KEYBOARD_PAGE_ROWS, target),
+      ArrowRight: () => selectColumn(currentColumnIdx() + 1, target),
+      ArrowLeft: () => selectColumn(currentColumnIdx() - 1, target),
+      Home: () => selectColumn(0, target),
+      End: () => selectColumn(finalColumns.length - 1, target)
+    };
+    const action = actions[event.key];
+    if (!action) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    action();
+  };
+
+  // Default STATUS AKTIF di-set eksplisit; auto-default LookUp tidak andal.
+  const resetAddForm = async () => {
+    let aktif = statusAktifDefaultRef.current;
+    if (!aktif) {
+      try {
+        const result = await getParameterFn({
+          filters: { grp: 'status aktif' }
+        });
+        const params = result?.data ?? [];
+        const row =
+          params.find((p) => p?.default === 'YA') ??
+          params.find((p) => String(p?.text).toUpperCase() === 'AKTIF');
+        aktif = row ? { id: String(row.id), text: row.text ?? 'AKTIF' } : null;
+        statusAktifDefaultRef.current = aktif;
+      } catch {
+        aktif = null;
+      }
+    }
+
+    forms.reset({
+      cabang_id: '',
+      cabang: '',
+      keterangan: '',
+      nominal: '',
+      container_id: '',
+      container: '',
+      statusaktif: aktif?.id ?? '',
+      text: aktif?.text ?? ''
+    });
+  };
+
+  // Tampilkan window halaman dari response mutasi lalu fokus baris by-id.
+  const applyGridPosition = (
+    position: IAsalKapalGridPosition,
+    focusId: string | null
+  ) => {
+    const pages = position.fetchedPages?.length
+      ? position.fetchedPages.map(Number)
+      : [Number(position.pageNumber) || 1];
+    const cache: PageCache = new Map();
+    pages.forEach((page) => {
+      const data = position.pagedData?.[String(page)];
+      if (data?.length) cache.set(page, data);
+    });
+
+    const windowRows = pages.flatMap((page) => cache.get(page) ?? []);
+    const focusIdx = focusId
+      ? windowRows.findIndex((row) => String(row.id) === String(focusId))
+      : -1;
+    const targetIndex =
+      focusIdx >= 0
+        ? focusIdx
+        : Math.min(
+            Math.max(Number(position.itemIndex) || 0, 0),
+            Math.max(windowRows.length - 1, 0)
+          );
+
+    suppressRefetchRef.current = true;
+    clearStreamBuffer();
+    jumpToFirstRef.current = false;
+    jumpToLastRef.current = false;
+    isPageTransitionRef.current = false;
+    pendingFocusIdRef.current = windowRows[targetIndex]
+      ? String(windowRows[targetIndex].id)
+      : null;
+    selectedRowRef.current = targetIndex;
+
+    setSelectedRow(targetIndex);
+    setShouldBulkFetch(false);
+    setVisiblePages(pages);
+    setPageDataCache(cache);
+    setCurrentPage(
+      pages.includes(Number(position.pageNumber))
+        ? Number(position.pageNumber)
+        : pages[0]
+    );
+    if (position.totalPages) setTotalPages(position.totalPages);
+    if (position.totalItems != null) setTotalItems(position.totalItems);
+
+    setTimeout(() => {
+      suppressRefetchRef.current = false;
+    }, 1000);
+  };
+
+  const afterSave = async (
+    position: IAsalKapalGridPosition,
+    focusId: string | null,
+    keepOpenModal: boolean
+  ) => {
+    clearError();
+    if (keepOpenModal) {
+      await resetAddForm();
+      setAddFormKey((key) => key + 1);
+      setPopOver(true);
+    } else {
+      dispatch(setClearLookup(true));
+      forms.reset();
+      setPopOver(false);
+      setMode('');
+    }
+    applyGridPosition(position, focusId);
+  };
+
+  // Window dimuat ulang utuh supaya batas antarhalaman tetap konsisten.
+  const reloadAfterDelete = async (
+    deletedId: string,
+    focusId: string | null
+  ) => {
+    const pages = [...visiblePages];
+    suppressRefetchRef.current = true;
+    clearStreamBuffer();
+    isPageTransitionRef.current = false;
+    pendingFocusIdRef.current = focusId;
+    if (!focusId) {
+      selectedRowRef.current = 0;
+      setSelectedRow(0);
+    }
+    setCheckedRows((prev) => {
+      if (!prev.has(deletedId)) return prev;
+      const next = new Set(prev);
+      next.delete(deletedId);
+      return next;
+    });
+
+    try {
+      const { cache, pagination } = await fetchPageWindow(pages);
+      applyPagination(pagination);
+      setPageDataCache(cache);
+    } catch {
+      setTotalItems((total) => Math.max(0, total - 1));
+      setPageDataCache((prev) => {
+        const next: PageCache = new Map();
+        prev.forEach((pageRows, page) =>
+          next.set(
+            page,
+            pageRows.filter((row) => row.id !== deletedId)
+          )
+        );
+        return next;
+      });
+    } finally {
+      setTimeout(() => {
+        suppressRefetchRef.current = false;
+      }, 300);
+    }
+  };
+
+  const onSubmit = async (values: AsalKapalInput, keepOpenModal = false) => {
+    clearError();
+    const selectedRowData = rows[selectedRow];
+    dispatch(setProcessing());
+    try {
+      if (mode === 'delete') {
+        if (!selectedRowData) return;
+        await deleteAsalKapal(selectedRowData.id);
+        const nextFocus =
+          rows[selectedRow + 1] ?? rows[selectedRow - 1] ?? null;
+        setPopOver(false);
+        setMode('');
+        forms.reset();
+        await reloadAfterDelete(
+          selectedRowData.id,
+          nextFocus ? String(nextFocus.id) : null
+        );
+        return;
+      }
+
+      const payload = {
+        ...values,
+        nominal: String(parseCurrency(values.nominal)),
+        ...filters
+      };
+
+      if (mode === 'add') {
+        const result = await createAsalKapal(payload);
+        await afterSave(result, result.newItem?.id ?? null, keepOpenModal);
+        return;
+      }
+
+      if (mode === 'edit' && selectedRowData) {
+        const result = await updateAsalKapal({
+          id: selectedRowData.id,
+          fields: payload
+        });
+        await afterSave(result, result.updatedItem?.id ?? null, false);
+      }
+    } catch {
+      // Error mutasi sudah ditampilkan oleh onError di hook.
+    } finally {
+      dispatch(setProcessed());
+    }
+  };
+
+  const handleAdd = async () => {
+    setMode('add');
+    // Reset sebelum modal dibuka supaya LookUp mount dengan nilai default.
+    await resetAddForm();
+    setPopOver(true);
+  };
+
+  // Isi form SINKRON sebelum modal dibuka: LookUp membaca nilai form saat mount,
+  // sedangkan effect baru jalan setelah commit.
+  const fillFormFromRow = useCallback(
+    (rowData?: IAsalKapal) => {
+      if (!rowData) return;
+
+      forms.setValue('id', rowData.id);
+      forms.setValue('cabang_id', String(rowData.cabang_id ?? ''));
+      forms.setValue('cabang', rowData.cabang ?? '');
+      forms.setValue('keterangan', rowData.keterangan ?? '');
+      forms.setValue(
+        'nominal',
+        rowData.nominal != null && rowData.nominal !== ''
+          ? formatCurrency(rowData.nominal)
+          : ''
+      );
+      forms.setValue('container_id', String(rowData.container_id ?? ''));
+      forms.setValue('container', rowData.container ?? '');
+      forms.setValue('statusaktif', String(rowData.statusaktif ?? ''));
+      forms.setValue('text', rowData.text ?? '');
+    },
+    [forms]
+  );
+
+  const openModal = (nextMode: 'edit' | 'delete' | 'view') => {
+    if (!rows[selectedRow]) return;
+    setMode(nextMode);
+    dispatch(setClearLookup(false));
+    fillFormFromRow(rows[selectedRow]);
+    setPopOver(true);
+  };
+
+  const handleClose = () => {
+    setPopOver(false);
+    setMode('');
+    clearError();
+    forms.reset();
+  };
+
+  const handleExportExcel = async () => {
+    await generateExport({
+      label: 'Export Asal Kapal',
+      payload: {
+        search: filters.search,
+        filters: filters.filters,
+        sortBy: filters.sortBy,
+        sortDirection: filters.sortDirection
+      },
+      apiFn: generateAsalKapalExportFn
+    });
+  };
+
+  // Cetak di backend: progres di toast, PDF dibuka di modal viewer.
+  const handleReport = async () => {
+    await generateReport({
+      label: 'Asal Kapal',
+      payload: {
+        mrtName: 'LaporanAsalKapal.mrt',
+        search: filters.search,
+        filters: filters.filters,
+        sortBy: filters.sortBy,
+        sortDirection: filters.sortDirection,
+        judullaporan: 'Laporan Asal Kapal'
+      },
+      apiFn: generateAsalKapalReportFn,
+      // Tombol Export di viewer memakai filter grid yang sama.
+      onExport: () => handleExportExcel()
+    });
+  };
+
+  const getRowClass = (row: IAsalKapal) =>
+    rows[selectedRow]?.id === row.id ? 'selected-row' : '';
+
+  const rowKeyGetter = (row: IAsalKapal) => row.id;
 
   useEffect(() => {
+    selectedRowRef.current = selectedRow;
+  }, [selectedRow]);
+
+  // 1. Bulk fetch: WINDOW_SIZE halaman pertama dalam satu request.
+  useEffect(() => {
+    if (!shouldBulkFetch || !allAsalKapal || suppressRefetchRef.current) {
+      return;
+    }
+
+    const bulkData = allAsalKapal.data ?? [];
+    const pageSize = filters.limit;
+    const serverTotalItems = Number(allAsalKapal.pagination?.totalItems) || 0;
+    const serverTotalPages = Math.max(
+      1,
+      Math.ceil(serverTotalItems / pageSize)
+    );
+    setTotalItems(serverTotalItems);
+    setTotalPages(serverTotalPages);
+
+    if (bulkData.length === 0) {
+      jumpToFirstRef.current = false;
+      jumpToLastRef.current = false;
+      return;
+    }
+
+    const newCache: PageCache = new Map();
+    INITIAL_PAGES.forEach((page, i) => {
+      const pageData = bulkData.slice(i * pageSize, (i + 1) * pageSize);
+      if (pageData.length > 0) newCache.set(page, pageData);
+    });
+
+    // Sinkronisasi hasil react-query ke cache window halaman (state lokal).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPageDataCache(newCache);
+    setVisiblePages(INITIAL_PAGES);
+    setShouldBulkFetch(false);
+    scrollLockRef.current = false;
+
+    const lastLoadedPage = Math.min(WINDOW_SIZE, serverTotalPages);
+    const initialPrefetch = pageRange(lastLoadedPage + 1, 1).filter(
+      (page) => page <= serverTotalPages
+    );
+    if (initialPrefetch.length > 0) {
+      void prefetchPagesRef.current(
+        initialPrefetch,
+        newCache,
+        serverTotalPages
+      );
+    }
+  }, [allAsalKapal, shouldBulkFetch, filters.limit]);
+
+  // 2. Fetch per halaman saat scroll melewati buffer.
+  useEffect(() => {
+    if (shouldBulkFetch || suppressRefetchRef.current || !allAsalKapal) {
+      return;
+    }
+
+    const {
+      visiblePages: pagesNow,
+      pageDataCache: cacheNow,
+      totalPages: totalNow
+    } = windowStateRef.current;
+    const newRows = allAsalKapal.data ?? [];
+    const maxVisible = Math.max(...pagesNow);
+    const minVisible = Math.min(...pagesNow);
+    const isScrollDown = currentPage >= maxVisible;
+
+    if (currentPage === maxVisible + 1) {
+      shiftWindow(currentPage, newRows, 'down', pagesNow, cacheNow);
+    } else if (currentPage === minVisible - 1) {
+      shiftWindow(currentPage, newRows, 'up', pagesNow, cacheNow);
+    } else if (pagesNow.includes(currentPage)) {
+      isPageTransitionRef.current = true;
+      setPageDataCache((prev) => {
+        const next = new Map(prev);
+        next.set(currentPage, newRows);
+        return next;
+      });
+    }
+
+    const knownTotalPages = allAsalKapal.pagination
+      ? Math.max(1, Number(allAsalKapal.pagination.totalPages) || 1)
+      : totalNow;
+    if (allAsalKapal.pagination) {
+      setTotalPages(knownTotalPages);
+      setTotalItems(Number(allAsalKapal.pagination.totalItems) || 0);
+    }
+
+    setTimeout(() => {
+      scrollLockRef.current = false;
+      const pagesToPrefetch = isScrollDown
+        ? pageRange(currentPage + 1, 1).filter((p) => p <= knownTotalPages)
+        : pageRange(currentPage - 1, -1).filter((p) => p >= 1);
+      if (pagesToPrefetch.length > 0) {
+        setTimeout(
+          () =>
+            void prefetchPagesRef.current(
+              pagesToPrefetch,
+              undefined,
+              knownTotalPages
+            ),
+          200
+        );
+      }
+    }, 100);
+  }, [allAsalKapal, currentPage, shouldBulkFetch, shiftWindow]);
+
+  // Fetch halaman gagal: buka kunci agar scroll berikutnya bisa mencoba lagi.
+  useEffect(() => {
+    if (isErrorAsalKapal) scrollLockRef.current = false;
+  }, [isErrorAsalKapal]);
+
+  // 3. Fokus/selection setiap kali isi window berubah.
+  useEffect(() => {
+    if (rows.length === 0) return;
+
+    const focusId = pendingFocusIdRef.current;
+    if (focusId != null) {
+      pendingFocusIdRef.current = null;
+      const found = rows.findIndex((row) => String(row.id) === focusId);
+      const target =
+        found >= 0 ? found : Math.min(selectedRowRef.current, rows.length - 1);
+      selectedRowRef.current = target;
+      setTimeout(() => {
+        setSelectedRow(target);
+        gridRef.current?.scrollToCell?.({ rowIdx: target, idx: 1 });
+        gridRef.current?.selectCell?.({ rowIdx: target, idx: 1 });
+      }, 50);
+      return;
+    }
+
+    if (jumpToFirstRef.current || jumpToLastRef.current) {
+      const target = jumpToLastRef.current ? rows.length - 1 : 0;
+      jumpToFirstRef.current = false;
+      jumpToLastRef.current = false;
+      selectedRowRef.current = target;
+      setTimeout(() => {
+        setSelectedRow(target);
+        gridRef.current?.scrollToCell?.({ rowIdx: target, idx: 0 });
+        gridRef.current?.selectCell?.({ rowIdx: target, idx: 0 });
+      }, 50);
+      return;
+    }
+
+    if (isPageTransitionRef.current) {
+      isPageTransitionRef.current = false;
+      if (selectedRowRef.current > rows.length - 1) {
+        const target = rows.length - 1;
+        selectedRowRef.current = target;
+        setTimeout(() => setSelectedRow(target), 0);
+      }
+      return;
+    }
+
+    const targetIdx = pendingSelectIdxRef.current;
+    const inputToRestore = activeFilterInputRef.current;
+    setTimeout(() => {
+      if (inputToRestore && document.contains(inputToRestore)) {
+        inputToRestore.focus({ preventScroll: true });
+        requestAnimationFrame(() => {
+          gridRef.current?.scrollToCell?.({ rowIdx: 0, idx: targetIdx });
+          gridRef.current?.selectCell?.({ rowIdx: 0, idx: targetIdx });
+          requestAnimationFrame(() => {
+            if (document.contains(inputToRestore)) {
+              inputToRestore.focus({ preventScroll: true });
+            }
+          });
+        });
+      } else {
+        gridRef.current?.scrollToCell?.({ rowIdx: 0, idx: targetIdx });
+        gridRef.current?.selectCell?.({ rowIdx: 0, idx: targetIdx });
+      }
+    }, 50);
+  }, [rows]);
+
+  // Kompensasi scrollTop setelah window bergeser agar tampilan tidak loncat.
+  useLayoutEffect(() => {
+    const container = scrollContainerRef.current;
+    if (pendingScrollAdjustment.current === 0 || !container) return;
+
+    container.scrollTop += pendingScrollAdjustment.current;
+    lastScrollTopRef.current = container.scrollTop;
+    pendingScrollAdjustment.current = 0;
+
+    // Mouse scroll tidak boleh memindahkan sel aktif; hanya navigasi keyboard.
+    if (reanchorFromKeyboardRef.current) {
+      const idxFromKey = finalColumnsRef.current.findIndex(
+        (col) => col.key === selectedCellKeyRef.current
+      );
+      gridRef.current?.selectCell?.({
+        rowIdx: selectedRowRef.current,
+        idx: idxFromKey >= 0 ? idxFromKey : 1
+      });
+    }
+    reanchorFromKeyboardRef.current = false;
+  }, [rows]);
+
+  useEffect(() => {
+    const selectedRowData = rows[selectedRow];
+    if (selectedRowData && selectedRowData.id !== lastDispatchedId.current) {
+      dispatch(setHeaderData(selectedRowData));
+      lastDispatchedId.current = selectedRowData.id;
+    }
+  }, [rows, selectedRow, dispatch]);
+
+  // Jangan isi ulang form saat mode add: refetch background akan menimpa
+  // input user dengan nilai baris terpilih.
+  useEffect(() => {
+    if (mode === 'add') return;
+    fillFormFromRow(rows[selectedRow]);
+  }, [fillFormFromRow, rows, selectedRow, mode]);
+
+  useEffect(() => {
+    if (!userId) return;
     loadGridConfig(
-      user.id,
-      'GridAsalKapal',
-      columns,
+      String(userId),
+      GRID_NAME,
+      [...columnsRef.current],
       setColumnsOrder,
       setColumnsWidth
     );
-  }, []);
+  }, [userId]);
+
   useEffect(() => {
-    setIsFirstLoad(true);
-  }, []);
-  useEffect(() => {
-    if (isFirstLoad && gridRef.current && rows.length > 0) {
-      setSelectedRow(0);
-      gridRef.current.selectCell({ rowIdx: 0, idx: 1 });
-      setIsFirstLoad(false);
+    if (isSubmitSuccessful) {
+      requestAnimationFrame(() => setFocus('keterangan'));
     }
-  }, [rows, isFirstLoad]);
+  }, [isSubmitSuccessful, setFocus]);
 
   useEffect(() => {
-    if (!allAsalKapal || isDataUpdated) return;
-
-    const newRows = allAsalKapal.data || [];
-
-    setRows((prevRows) => {
-      // Reset data if filter changes (first page)
-      if (currentPage === 1 || filters !== prevFilters) {
-        setCurrentPage(1); // Reset currentPage to 1
-        setFetchedPages(new Set([1])); // Reset fetchedPages to [1]
-        return newRows; // Use the fetched new rows directly
-      }
-
-      // Add new data to the bottom for infinite scroll
-      if (!fetchedPages.has(currentPage)) {
-        return [...prevRows, ...newRows];
-      }
-
-      return prevRows;
+    document.querySelectorAll('.column-headers').forEach((element) => {
+      element.classList.remove('c1kqdw7y7-0-0-beta-47');
     });
-
-    if (allAsalKapal.pagination.totalPages) {
-      setTotalPages(allAsalKapal.pagination.totalPages);
-    }
-
-    setHasMore(newRows.length === filters.limit);
-    setFetchedPages((prev) => new Set(prev).add(currentPage));
-    setPrevFilters(filters);
-  }, [allAsalKapal, currentPage, filters, isFetchingManually, isDataUpdated]);
+  });
 
   useEffect(() => {
     const headerCells = document.querySelectorAll('.rdg-header-row .rdg-cell');
-    headerCells.forEach((cell) => {
-      cell.setAttribute('tabindex', '-1');
-    });
-  }, []);
-  useEffect(() => {
-    if (gridRef.current && dataGridKey) {
-      setTimeout(() => {
-        gridRef.current?.selectCell({ rowIdx: 0, idx: 1 });
-        setIsFirstLoad(false);
-      }, 0);
-    }
-  }, [dataGridKey]);
-  useEffect(() => {
+    headerCells.forEach((cell) => cell.setAttribute('tabindex', '-1'));
+
     const preventScrollOnSpace = (event: KeyboardEvent) => {
-      // Cek apakah target yang sedang fokus adalah input atau textarea
       if (
         event.key === ' ' &&
         !(
@@ -1632,75 +1633,65 @@ const GridAsalKapal = () => {
           event.target instanceof HTMLTextAreaElement
         )
       ) {
-        event.preventDefault(); // Mencegah scroll pada tombol space jika bukan di input
+        event.preventDefault();
+      }
+    };
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        contextMenuRef.current &&
+        !contextMenuRef.current.contains(event.target as Node)
+      ) {
+        setContextMenu(null);
       }
     };
 
-    // Menambahkan event listener saat komponen di-mount
     document.addEventListener('keydown', preventScrollOnSpace);
-
-    // Menghapus event listener saat komponen di-unmount
-    return () => {
-      document.removeEventListener('keydown', preventScrollOnSpace);
-    };
-  }, []);
-
-  useEffect(() => {
     window.addEventListener('mousedown', handleClickOutside);
     return () => {
+      document.removeEventListener('keydown', preventScrollOnSpace);
       window.removeEventListener('mousedown', handleClickOutside);
     };
   }, []);
 
   useEffect(() => {
-    const rowData = rows[selectedRow];
-    if (
-      selectedRow !== null &&
-      rows.length > 0 &&
-      mode !== 'add' // Only fill the form if not in addMode
-    ) {
-      forms.setValue(
-        'nominal',
-        rowData?.nominal ? formatCurrency(rowData?.nominal) : ''
-      );
-      forms.setValue('keterangan', rowData?.keterangan);
-      forms.setValue('statusaktif', rowData?.statusaktif ?? '');
-      forms.setValue('statusaktif_nama', rowData?.text || '');
-      forms.setValue('cabang_id', rowData?.cabang_id ?? '');
-      forms.setValue('cabang', rowData?.cabang || '');
-      forms.setValue('container_id', rowData?.container_id ?? '');
-      forms.setValue('container', rowData?.container || '');
-    }
-    // JANGAN set/reset form saat mode 'add' di sini — resetAddForm() di handleAdd menanganinya
-  }, [forms, selectedRow, rows, mode]);
-  useEffect(() => {
-    // Initialize the refs based on columns dynamically
-    columns.forEach((col) => {
-      if (!inputColRefs.current[col.key]) {
-        inputColRefs.current[col.key] = null;
-      }
-    });
-  }, []);
-  useEffect(() => {
-    return () => {
-      debouncedFilterUpdate.cancel();
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      clearError();
+      forms.reset();
+      setMode('');
+      setPopOver(false);
+      dispatch(clearOpenName());
     };
-  }, []);
+
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [forms, clearError, dispatch]);
+
+  useEffect(() => cancelPendingFilter, [cancelPendingFilter]);
+
   return (
-    <div className={`flex h-[100%] w-full justify-center`}>
-      <div className="flex h-[100%] w-full flex-col rounded-sm border border-border bg-background">
+    <div className="flex h-[100%] w-full justify-center">
+      <div
+        onKeyDownCapture={handleGridKeyDownCapture}
+        onWheelCapture={() => {
+          interactionModeRef.current = 'pointer';
+        }}
+        onPointerDownCapture={() => {
+          interactionModeRef.current = 'pointer';
+        }}
+        className="flex h-[100%] w-full flex-col rounded-sm border border-border bg-background"
+      >
         <div className="flex h-[38px] w-full flex-row items-center justify-between rounded-t-sm border-b border-border bg-background-grid-header px-2">
           <div className="flex flex-row items-center">
-            <label htmlFor="" className="text-xs">
+            <label htmlFor="asalkapal-search" className="text-xs">
               SEARCH :
             </label>
             <div className="relative flex w-[200px] flex-row items-center">
               <Input
+                id="asalkapal-search"
                 ref={inputRef}
                 value={inputValue}
-                onChange={(e) => {
-                  handleInputChange(e);
-                }}
+                onChange={handleInputChange}
                 className="m-2 h-[28px] w-[200px] rounded-sm"
                 placeholder="Type to search..."
               />
@@ -1754,13 +1745,13 @@ const GridAsalKapal = () => {
             <DraggableColumn
               defaultColumns={columns}
               saveColumns={finalColumns}
-              userId={user.id}
-              gridName="GridAsalKapal"
+              userId={String(userId)}
+              gridName={GRID_NAME}
               setColumnsOrder={setColumnsOrder}
               setColumnsWidth={setColumnsWidth}
               onReset={() => {
                 setDataGridKey((prevKey) => prevKey + 1);
-                gridRef?.current?.selectCell({ rowIdx: 0, idx: 0 });
+                gridRef.current?.selectCell({ rowIdx: 0, idx: 0 });
               }}
             />
           </div>
@@ -1771,71 +1762,44 @@ const GridAsalKapal = () => {
           ref={gridRef}
           columns={finalColumns}
           rows={rows}
-          rowKeyGetter={rowKeyGetter}
           rowClass={getRowClass}
+          rowKeyGetter={rowKeyGetter}
           onCellClick={handleCellClick}
+          onSelectedCellChange={handleSelectedCellChange}
           headerRowHeight={70}
-          rowHeight={30}
+          rowHeight={ROW_HEIGHT}
           className={`${isDark ? 'rdg-dark' : 'rdg-light'} fill-grid`}
-          enableVirtualization={false}
+          enableVirtualization={true}
           onColumnResize={onColumnResize}
           onColumnsReorder={onColumnsReorder}
           onScroll={handleScroll}
-          onSelectedCellChange={(args) => {
-            handleCellClick({ row: args.row });
-          }}
-          renderers={{
-            noRowsFallback: <EmptyRowsRenderer />
-          }}
+          renderers={{ noRowsFallback: <EmptyRowsRenderer /> }}
         />
         <div className="flex flex-row justify-between border border-x-0 border-b-0 border-border bg-background-grid-header p-2">
           <ActionButton
-            module="asalkapal"
-            checkedRows={checkedRows}
+            module="ASALKAPAL"
             onAdd={handleAdd}
-            onDelete={handleDelete}
-            onView={handleView}
-            onEdit={handleEdit}
+            onEdit={() => openModal('edit')}
+            onDelete={() => openModal('delete')}
+            onView={() => openModal('view')}
             rowsLength={rows.length}
-            totalItems={allAsalKapal ? allAsalKapal.pagination.totalItems : 0}
+            totalItems={totalItems}
+            startRow={startRow}
             customActions={[
               {
                 label: 'Print',
                 icon: <FaPrint />,
-                onClick: () => handleReport(),
+                shortcut: 'P',
+                onClick: () => void handleReport(),
                 className: 'bg-cyan-500 hover:bg-cyan-700'
+              },
+              {
+                label: 'Export',
+                icon: <FaFileExport />,
+                onClick: () => void handleExportExcel(),
+                className: 'bg-green-600 hover:bg-green-700'
               }
             ]}
-            // dropdownMenus={[
-            //   {
-            //     label: 'Print',
-            //     icon: <FaPrint />,
-            //     className: 'bg-cyan-500 hover:bg-cyan-700',
-            //     actions: { onClick: () => handleReport()}
-            //       // {
-            //       //   label: 'REPORT BY SELECT',
-            //       //   onClick: () => handleReportBySelect(),
-            //       //   className: 'bg-cyan-500 hover:bg-cyan-700'
-            //       // }
-            //   }
-            //   // {
-            //   //   label: 'Export',
-            //   //   icon: <FaFileExport />,
-            //   //   className: 'bg-green-600 hover:bg-green-700',
-            //   //   actions: [
-            //   //     {
-            //   //       label: 'EXPORT ALL',
-            //   //       onClick: () => handleExport(),
-            //   //       className: 'bg-green-600 hover:bg-green-700'
-            //   //     },
-            //   //     {
-            //   //       label: 'EXPORT BY SELECT',
-            //   //       onClick: () => handleExportBySelect(),
-            //   //       className: 'bg-green-600 hover:bg-green-700'
-            //   //     }
-            //   //   ]
-            //   // }
-            // ]}
           />
           {isLoadingAsalKapal ? <LoadRowsRenderer /> : null}
           {contextMenu && (
@@ -1843,9 +1807,9 @@ const GridAsalKapal = () => {
               ref={contextMenuRef}
               className="bg-background-input"
               style={{
-                position: 'fixed', // Fixed agar koordinat sesuai dengan viewport
-                top: contextMenu.y, // Pastikan contextMenu.y berasal dari event.clientY
-                left: contextMenu.x, // Pastikan contextMenu.x berasal dari event.clientX
+                position: 'fixed',
+                top: contextMenu.y,
+                left: contextMenu.x,
                 boxShadow: '0px 4px 8px rgba(0, 0, 0, 0.2)',
                 padding: '8px',
                 borderRadius: '4px',
@@ -1854,18 +1818,17 @@ const GridAsalKapal = () => {
             >
               <Button
                 variant="default"
-                // onClick={resetGridConfig}
                 onClick={() => {
                   resetGridConfig(
-                    user.id,
-                    'GridAsalKapal',
+                    String(userId),
+                    GRID_NAME,
                     columns,
                     setColumnsOrder,
                     setColumnsWidth
                   );
                   setContextMenu(null);
                   setDataGridKey((prevKey) => prevKey + 1);
-                  gridRef?.current?.selectCell({ rowIdx: 0, idx: 0 });
+                  gridRef.current?.selectCell({ rowIdx: 0, idx: 0 });
                 }}
               >
                 Reset
@@ -1875,6 +1838,7 @@ const GridAsalKapal = () => {
         </div>
       </div>
       <FormAsalKapal
+        key={addFormKey}
         popOver={popOver}
         handleClose={handleClose}
         setPopOver={setPopOver}
@@ -1882,7 +1846,9 @@ const GridAsalKapal = () => {
         isLoadingDelete={isLoadingDelete}
         forms={forms}
         mode={mode}
-        onSubmit={forms.handleSubmit(onSubmit as any)}
+        onSubmit={(keepOpenModal: boolean) =>
+          void forms.handleSubmit((values) => onSubmit(values, keepOpenModal))()
+        }
         isLoadingCreate={isLoadingCreate}
       />
     </div>

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import {
   Form,
@@ -16,6 +15,20 @@ import FormFooterButtons from '@/components/custom-ui/FormFooterButtons';
 import { Input } from '@/components/ui/input';
 import { IoMdClose } from 'react-icons/io';
 import { setSubmitClicked } from '@/lib/store/lookupSlice/lookupSlice';
+import { UseFormReturn } from 'react-hook-form';
+import { CabangInput } from '@/lib/validations/cabang.validation';
+
+interface FormCabangProps {
+  popOver: boolean;
+  setPopOver: (value: boolean) => void;
+  forms: UseFormReturn<CabangInput>;
+  onSubmit: (keepOpenModal: boolean) => void;
+  mode: string;
+  handleClose: () => void;
+  isLoadingCreate: boolean;
+  isLoadingUpdate: boolean;
+  isLoadingDelete: boolean;
+}
 
 const FormCabang = ({
   popOver,
@@ -27,23 +40,7 @@ const FormCabang = ({
   isLoadingCreate,
   isLoadingUpdate,
   isLoadingDelete
-}: any) => {
-  const lookUpPropsStatusAktif = [
-    {
-      columns: [{ key: 'text', name: 'NAMA' }],
-      labelLookup: 'STATUS AKTIF LOOKUP',
-      required: true,
-      selectedRequired: false,
-      endpoint: 'parameter?grp=status+aktif',
-      label: 'status aktif',
-      singleColumn: true,
-      pageSize: 20,
-      dataToPost: 'id',
-      showOnButton: true,
-      postData: 'text'
-    }
-  ];
-
+}: FormCabangProps) => {
   const formRef = useRef<HTMLFormElement | null>(null);
   const openName = useSelector((state: RootState) => state.lookup.openName);
   const dispatch = useDispatch();
@@ -91,7 +88,7 @@ const FormCabang = ({
       currentElement: HTMLElement,
       direction: 'up' | 'down'
     ): HTMLElement | null => {
-      const index = Array.from(inputs).indexOf(currentElement as any);
+      const index = inputs.indexOf(currentElement);
 
       if (direction === 'down') {
         if (index === inputs.length - 1) {
@@ -222,22 +219,32 @@ const FormCabang = ({
                   />
                   <div className="flex w-full flex-col justify-between lg:flex-row lg:items-center">
                     <div className="w-full lg:w-[15%]">
-                      <FormLabel className="text-sm font-semibold">
+                      <FormLabel
+                        required={true}
+                        className="text-sm font-semibold"
+                      >
                         Status Aktif
                       </FormLabel>
                     </div>
                     <div className="w-full lg:w-[85%]">
-                      {lookUpPropsStatusAktif.map((props, index) => (
-                        <LookUp
-                          key={index}
-                          {...props}
-                          lookupValue={(id) =>
-                            forms.setValue('statusaktif', id)
-                          }
-                          lookupNama={forms.getValues('statusaktif_text')}
-                          disabled={mode === 'view' || mode === 'delete'}
-                        />
-                      ))}
+                      <LookUp
+                        columns={[{ key: 'text', name: 'STATUS' }]}
+                        labelLookup="STATUS AKTIF LOOKUP"
+                        required={true}
+                        selectedRequired={false}
+                        endpoint="parameter?grp=status+aktif"
+                        label="STATUS AKTIF"
+                        singleColumn={true}
+                        pageSize={20}
+                        showOnButton={true}
+                        postData="text"
+                        dataToPost="id"
+                        lookupValue={(id) => {
+                          forms.setValue('statusaktif', String(id ?? ''));
+                        }}
+                        lookupNama={forms.getValues('statusaktif_text') ?? ''}
+                        disabled={mode === 'view' || mode === 'delete'}
+                      />
                     </div>
                   </div>
                 </div>

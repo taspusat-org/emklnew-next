@@ -45,13 +45,11 @@ export const useGetCabang = (
 
 export const useCreateCabang = () => {
   const { setError } = useFormError();
-  const queryClient = useQueryClient();
   const { alert } = useAlert();
 
+  // Sengaja tanpa invalidateQueries: onSuccess di GridCabang memuat window dari
+  // redis lalu setCurrentPage; refetch currentPage basi menimpa fokus ke baris 1.
   return useMutation(storeCabangFn, {
-    onSuccess: () => {
-      void queryClient.invalidateQueries('cabangs');
-    },
     onError: (error: AxiosError) => {
       const errorResponse = error.response?.data as IErrorResponse;
 
@@ -110,13 +108,10 @@ export const useDeleteCabang = () => {
 };
 export const useUpdateCabang = () => {
   const { setError } = useFormError();
-  const queryClient = useQueryClient();
   const { alert } = useAlert();
 
+  // Sama seperti create: fokus & data pasca-update diatur onSuccess di grid.
   return useMutation(updateCabangFn, {
-    onSuccess: () => {
-      void queryClient.invalidateQueries('cabangs');
-    },
     onError: (error: AxiosError) => {
       const errorResponse = error.response?.data as IErrorResponse;
 

@@ -1,28 +1,75 @@
 import { IMeta } from './error.type';
 
 export interface IRelasi {
-  id: string; // Primary key
-  statusrelasi?: number; // Group status relasi
-  nama?: string; // Name (nvarchar(max))
-  coagiro?: string; // Coagiro (from COA table akunpusat)
-  coapiutang?: string; // Coapiutang (from COA table akunpusat)
-  coahutang?: string; // Coahutang (from COA table akunpusat)
-  statustitip?: number; // Group status nilai
-  titipcabang_id?: number; // Titipcabang_id (from cabang table)
-  alamat?: string; // Alamat (nvarchar(max))
-  npwp?: string; // NPWP (nvarchar(30))
-  namapajak?: string; // Namapajak (nvarchar(max))
-  alamatpajak?: string; // Alamatpajak (nvarchar(max))
-  statusaktif?: number; // Group status aktif
-  info?: string; // Info (nvarchar(max))
-  modifiedby?: string; // Modified by (varchar(200))
-  editing_by?: string; // Editing by (varchar(200))
-  editing_at?: Date; // Editing at (datetime)
-  created_at: Date; // Created at (datetime)
-  updated_at: Date; // Updated at (datetime)
+  id: string;
+  statusrelasi: string;
+  statusrelasi_text: string | null;
+  statusrelasi_memo: string | null;
+  nama: string;
+  coagiro: string | null;
+  coagiro_ket: string | null;
+  coapiutang: string | null;
+  coapiutang_ket: string | null;
+  coahutang: string | null;
+  coahutang_ket: string | null;
+  statustitip: string | null;
+  statustitip_text: string | null;
+  statustitip_memo: string | null;
+  titipcabang_id: string | null;
+  titipcabang: string | null;
+  alamat: string | null;
+  npwp: string | null;
+  namapajak: string | null;
+  alamatpajak: string | null;
+  statusaktif: string;
+  statusaktif_text: string | null;
+  statusaktif_memo: string | null;
+  info: string | null;
+  modifiedby: string | null;
+  created_at: string;
+  updated_at: string;
 }
+
+export interface IRelasiFilter {
+  nama: string;
+  statusrelasi: string;
+  coagiro_ket: string;
+  coapiutang_ket: string;
+  coahutang_ket: string;
+  statustitip: string;
+  titipcabang: string;
+  alamat: string;
+  npwp: string;
+  namapajak: string;
+  alamatpajak: string;
+  statusaktif: string;
+  modifiedby: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface IAllRelasi {
-  type: string;
   data: IRelasi[];
+  type: string;
+  total?: number;
   pagination: IMeta;
+}
+
+/** Window halaman di sekitar baris yang baru disimpan (lihat backend buildGridPosition). */
+export interface IRelasiGridPosition {
+  itemIndex: number;
+  pageNumber: number;
+  fetchedPages: number[];
+  pagedData: Record<string, IRelasi[]>;
+  totalPages?: number;
+  totalItems?: number;
+}
+
+export interface ICreateRelasiResponse extends IRelasiGridPosition {
+  id: string;
+  newItem: IRelasi;
+}
+
+export interface IUpdateRelasiResponse extends IRelasiGridPosition {
+  updatedItem: IRelasi;
 }
