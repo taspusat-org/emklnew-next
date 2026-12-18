@@ -5,35 +5,33 @@ import { Button } from '@/components/ui/button';
 import React, { useEffect, useState } from 'react';
 import LookUp from '@/components/custom-ui/LookUp';
 import { useDispatch, useSelector } from 'react-redux';
-import InputDatePicker from '@/components/custom-ui/InputDatePicker';
+import { RootState } from '@/lib/store/store';
+import { getParameterFn } from '@/lib/apis/parameter.api';
+import { getJenisOrderanFn } from '@/lib/apis/jenisorderan.api';
 import {
+  commitFilter,
   setOnReload,
-  setSelectedDate,
-  setSelectedDate2,
+  setPending,
   setSelectedJenisOrderan,
   setSelectedJenisOrderanNama,
   setSelectedJenisStatusJob,
   setSelectedJenisStatusJobNama
 } from '@/lib/store/filterSlice/filterSlice';
 import {
-  JENISORDERMUATAN,
   JENISORDERMUATANNAMA,
-  statusJobMasukGudang,
   STATUSJOBMASUKGUDANGNAMA
 } from '@/constants/statusjob';
 import PeriodeValidation from '@/components/custom-ui/PeriodeValidate';
 
-interface ApiResponse {
-  type: string;
-  data: any; // Define a more specific type for data if possible
-}
-
 const FilterGrid = () => {
   const dispatch = useDispatch();
-  const { onReload } = useSelector((state: any) => state.filter);
-  const [statusJobNama, setStatusJobNama] = useState<string>('');
+  const {
+    onReload,
+    pending,
+    selectedJenisOrderanNama,
+    selectedJenisStatusJobNama
+  } = useSelector((state: RootState) => state.filter);
   const [triggerValidation, setTriggerValidation] = useState(false);
-  const [jenisOrderanNama, setJenisOrderanNama] = useState<string>('');
 
   const lookUpJenisOrderan = [
     {
@@ -54,8 +52,8 @@ const FilterGrid = () => {
       columns: [{ key: 'text', name: 'NAMA' }],
       labelLookup: 'JENIS STATUS LOOKUP',
       selectedRequired: false,
-      endpoint: jenisOrderanNama
-        ? `parameter?grp=data+status+job&subgrp=orderan${jenisOrderanNama.toLowerCase()}`
+      endpoint: selectedJenisOrderanNama
+        ? `parameter?grp=data+status+job&subgrp=orderan${selectedJenisOrderanNama.toLowerCase()}`
         : `parameter?grp=flagnull`,
       label: 'JENIS STATUS',
       singleColumn: true,
@@ -72,43 +70,71 @@ const FilterGrid = () => {
   const handleValidationResult = (isValid: boolean) => {
     if (triggerValidation) {
       if (isValid) {
-        dispatch(setOnReload(true));
+        // pending -> committed: menyinkronkan selectedDate/selectedDate2 &
+        // pilihan jenis yang dibaca grid, lalu menyalakan onReload.
+        dispatch(commitFilter());
       }
       setTriggerValidation(false);
     }
   };
 
+  // Default jenis orderan MUATAN & jenis status MASUK GUDANG. Id keduanya teks
+  // (uuid), jadi dicari lewat nama, lalu grid diminta memuat (commitFilter)
+  // seperti menekan tombol Reload. Periode awal (bulan berjalan) sudah
+  // disiapkan di initialState filterSlice.
   useEffect(() => {
-    const now = new Date();
-    const fmt = (date: Date) =>
-      `${String(date.getDate()).padStart(2, '0')}-${String(
-        date.getMonth() + 1
-      ).padStart(2, '0')}-${date.getFullYear()}`;
+    // Pilihan sisa halaman lain dikosongkan; grid menunggu default di bawah.
+    dispatch(setSelectedJenisOrderan(''));
+    dispatch(setSelectedJenisOrderanNama(''));
+    dispatch(setSelectedJenisStatusJob(null));
+    dispatch(setSelectedJenisStatusJobNama(''));
 
-    const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const lastOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    let cancelled = false;
+    const loadDefaults = async () => {
+      try {
+        const jenis = await getJenisOrderanFn({
+          filters: { nama: JENISORDERMUATANNAMA }
+        });
+        const muatan = jenis.data.find(
+          (item) => String(item.nama).toUpperCase() === JENISORDERMUATANNAMA
+        );
+        if (cancelled || !muatan) return;
 
-    // Set tanggal
-    dispatch(setSelectedDate(fmt(firstOfMonth)));
-    dispatch(setSelectedDate2(fmt(lastOfMonth)));
+        const status = await getParameterFn({
+          filters: {
+            grp: 'DATA STATUS JOB',
+            subgrp: `ORDERAN${JENISORDERMUATANNAMA}`,
+            text: STATUSJOBMASUKGUDANGNAMA
+          }
+        });
+        const masukGudang = status.data.find(
+          (item) => String(item.text).toUpperCase() === STATUSJOBMASUKGUDANGNAMA
+        );
+        if (cancelled || !masukGudang) return;
 
-    // ✅ Set default jenis orderan dan status job
-    dispatch(setSelectedJenisOrderan(JENISORDERMUATAN));
-    dispatch(setSelectedJenisOrderanNama(JENISORDERMUATANNAMA));
-    dispatch(setSelectedJenisStatusJob(statusJobMasukGudang));
-    dispatch(setSelectedJenisStatusJobNama(STATUSJOBMASUKGUDANGNAMA));
+        dispatch(setSelectedJenisOrderan(String(muatan.id)));
+        dispatch(setSelectedJenisOrderanNama(String(muatan.nama)));
+        dispatch(setSelectedJenisStatusJob(String(masukGudang.id)));
+        dispatch(setSelectedJenisStatusJobNama(String(masukGudang.text)));
+        dispatch(commitFilter());
+      } catch (error) {
+        // Tanpa default, user memilih sendiri lalu menekan Reload.
+        console.error('Gagal memuat default Status Job:', error);
+      }
+    };
+    void loadDefaults();
 
-    // Set local state
-    setJenisOrderanNama(JENISORDERMUATANNAMA);
-    setStatusJobNama(STATUSJOBMASUKGUDANGNAMA);
+    return () => {
+      cancelled = true;
+    };
   }, [dispatch]);
 
   useEffect(() => {
     if (onReload) {
-      // Simulate a reload operation
+      // Grid sudah membaca onReload pada render ini; matikan lagi.
       dispatch(setOnReload(false));
     }
-  }, [onReload]);
+  }, [onReload, dispatch]);
 
   return (
     <div className={`flex h-[100%] w-full justify-center`}>
@@ -117,6 +143,10 @@ const FilterGrid = () => {
         <div className="bg-background-header p-4">
           <PeriodeValidation
             label="periode"
+            date1={pending.tglDari}
+            date2={pending.tglSampai}
+            onDate1Change={(val) => dispatch(setPending({ tglDari: val }))}
+            onDate2Change={(val) => dispatch(setPending({ tglSampai: val }))}
             onValidationChange={handleValidationResult}
             triggerValidation={triggerValidation}
           />
@@ -125,7 +155,6 @@ const FilterGrid = () => {
             <div className="mt-2 flex w-[50%] flex-col items-center justify-between lg:flex-row">
               <label htmlFor="" className="w-full text-sm font-bold lg:w-[20%]">
                 Jenis Orderan:
-                {/* <span style={{ color: 'red', marginLeft: '4px' }}>*</span> */}
               </label>
               <div className="relative w-full lg:w-[60%]">
                 {lookUpJenisOrderan.map((props, index) => (
@@ -133,18 +162,19 @@ const FilterGrid = () => {
                     key={index}
                     {...props}
                     onSelectRow={(val) => {
-                      setJenisOrderanNama(val.nama);
-                      dispatch(setSelectedJenisOrderan(Number(val.id)));
+                      dispatch(setSelectedJenisOrderan(String(val.id)));
                       dispatch(setSelectedJenisOrderanNama(val.nama));
+                      // Jenis status milik jenis orderan sebelumnya tidak berlaku.
+                      dispatch(setSelectedJenisStatusJob(null));
+                      dispatch(setSelectedJenisStatusJobNama(''));
                     }}
                     onClear={() => {
-                      setJenisOrderanNama('');
-                      dispatch(setSelectedJenisOrderan(null));
+                      dispatch(setSelectedJenisOrderan(''));
                       dispatch(setSelectedJenisOrderanNama(''));
+                      dispatch(setSelectedJenisStatusJob(null));
+                      dispatch(setSelectedJenisStatusJobNama(''));
                     }}
-                    lookupNama={
-                      jenisOrderanNama ? jenisOrderanNama : JENISORDERMUATANNAMA
-                    }
+                    lookupNama={selectedJenisOrderanNama}
                   />
                 ))}
               </div>
@@ -156,7 +186,6 @@ const FilterGrid = () => {
                 className="ml-[108px] w-full text-sm font-bold lg:w-[20%]"
               >
                 Jenis Status:
-                {/* <span style={{ color: 'red', marginLeft: '4px' }}>*</span> */}
               </label>
               <div className="relative w-full lg:w-[60%]">
                 {lookUpJenisStatus.map((props, index) => (
@@ -164,18 +193,14 @@ const FilterGrid = () => {
                     key={index}
                     {...props}
                     onSelectRow={(val) => {
-                      setStatusJobNama(val.nama);
-                      dispatch(setSelectedJenisStatusJob(Number(val.id)));
+                      dispatch(setSelectedJenisStatusJob(String(val.id)));
                       dispatch(setSelectedJenisStatusJobNama(val.text));
                     }}
                     onClear={() => {
-                      setStatusJobNama('');
                       dispatch(setSelectedJenisStatusJob(null));
                       dispatch(setSelectedJenisStatusJobNama(''));
                     }}
-                    lookupNama={
-                      statusJobNama ? statusJobNama : STATUSJOBMASUKGUDANGNAMA
-                    }
+                    lookupNama={selectedJenisStatusJobNama}
                   />
                 ))}
               </div>

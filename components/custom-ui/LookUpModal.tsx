@@ -169,7 +169,9 @@ export default function LookUpModal({
   const isdefault = useSelector(
     (state: RootState) => state.lookup.isdefault[label || '']
   );
-  const [checkedRows, setCheckedRows] = useState<Set<number>>(new Set());
+  // Id baris bertipe teks (uuid) — jangan dikonversi ke Number: Number(uuid) = NaN
+  // sehingga semua baris dianggap baris yang sama dan terpilih sekaligus.
+  const [checkedRows, setCheckedRows] = useState<Set<string>>(new Set());
   const [isAllSelected, setIsAllSelected] = useState(false);
   const openNameModal = useSelector(
     (state: RootState) => state.lookup.openNameModal
@@ -526,7 +528,7 @@ export default function LookUpModal({
     setRows([]);
   };
 
-  const handleRowSelect = (rowId: number) => {
+  const handleRowSelect = (rowId: string) => {
     setCheckedRows((prev) => {
       const updated = new Set(prev);
       if (updated.has(rowId)) {
@@ -544,14 +546,14 @@ export default function LookUpModal({
     if (isAllSelected) {
       setCheckedRows(new Set());
     } else {
-      const allIds = rows.map((row) => Number(row.id));
+      const allIds = rows.map((row) => String(row.id));
       setCheckedRows(new Set(allIds));
     }
     setIsAllSelected(!isAllSelected);
   };
   const handleSubmitSelected = () => {
     const selectedRowsData = rows.filter((row) =>
-      checkedRows.has(Number(row.id))
+      checkedRows.has(String(row.id))
     );
 
     if (selectedRowsData.length === 0) {
@@ -568,6 +570,9 @@ export default function LookUpModal({
     setCheckedRows(new Set());
     setIsAllSelected(false);
     setOpen(false);
+    // Seperti jalur pilih-satu (Enter/klik baris): kosongkan openNameModal,
+    // kalau tidak lookup ini terbuka sendiri lagi saat form dibuka berikutnya.
+    dispatch(clearOpenNameModal());
     setInputValue('');
   };
 
@@ -667,8 +672,8 @@ export default function LookUpModal({
         renderCell: ({ row }: { row: Row }) => (
           <div className="flex h-full items-center justify-center">
             <Checkbox
-              checked={checkedRows.has(Number(row.id))}
-              onCheckedChange={() => handleRowSelect(Number(row.id))}
+              checked={checkedRows.has(String(row.id))}
+              onCheckedChange={() => handleRowSelect(String(row.id))}
               id={`row-checkbox-${row.id}`}
             />
           </div>

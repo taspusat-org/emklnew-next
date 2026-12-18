@@ -1,71 +1,45 @@
 import { z } from 'zod';
 import { dynamicRequiredMessage } from '../utils';
 
-export const statusJobDetailSchema = z.object({
-  id: z.number().optional(),
-  job: z
-    .number({
-      required_error: dynamicRequiredMessage('NO JOB')
-    })
-    .min(1, { message: dynamicRequiredMessage('NO JOB') }),
+const requiredText = (label: string) =>
+  z
+    .string({ required_error: dynamicRequiredMessage(label) })
+    .trim()
+    .min(1, { message: dynamicRequiredMessage(label) });
 
+/**
+ * Satu job dalam kelompok. Hanya `job` (id orderan muatan) dan `keterangan`
+ * yang disimpan backend; kolom lain (tglorder, nocontainer, ...) terisi dari
+ * lookup job hanya untuk tampilan, jadi boleh kosong. Id teks (uuid), bukan angka.
+ */
+export const statusJobDetailSchema = z.object({
+  id: z.string().nullable().optional(),
+  job: requiredText('NO JOB'),
   job_nama: z.string().nullable().optional(),
 
-  // tglorder: z.string().nullable(),
-  // nocontainer: z.string().nullable(),
-  // noseal: z.string().nullable(),
-
-  tglorder: z
-    .string({ message: dynamicRequiredMessage('TANGGAL ORDER') })
-    .min(1, { message: dynamicRequiredMessage('TANGGAL ORDER') }),
-
-  nocontainer: z
-    .string({ message: dynamicRequiredMessage('NO CONTAINER') })
-    .min(1, { message: dynamicRequiredMessage('NO CONTAINER') }),
-
-  noseal: z
-    .string({ message: dynamicRequiredMessage('NO SEAL') })
-    .min(1, { message: dynamicRequiredMessage('NO SEAL') }),
-
-  shipper_id: z
-    .number({
-      required_error: dynamicRequiredMessage('SHIPPER')
-    })
-    .min(1, { message: dynamicRequiredMessage('SHIPPER') }),
+  tglorder: z.string().nullable().optional(),
+  nocontainer: z.string().nullable().optional(),
+  noseal: z.string().nullable().optional(),
+  shipper_id: z.string().nullable().optional(),
   shipper_nama: z.string().nullable().optional(),
-
-  lokasistuffing: z
-    .number({
-      required_error: dynamicRequiredMessage('LOKASI STUFFING')
-    })
-    .min(1, { message: dynamicRequiredMessage('LOKASI STUFFING') }),
+  lokasistuffing: z.string().nullable().optional(),
   lokasistuffing_nama: z.string().nullable().optional(),
 
-  keterangan: z
-    .string({ message: dynamicRequiredMessage('KETERANGAN') })
-    .min(1, { message: dynamicRequiredMessage('KETERANGAN') })
+  keterangan: requiredText('KETERANGAN')
 });
 export type statusJobDetailInput = z.infer<typeof statusJobDetailSchema>;
 
 export const statusJobHeaderSchema = z.object({
-  tglstatus: z
-    .string({ message: dynamicRequiredMessage('TANGGAL') })
-    .min(1, { message: dynamicRequiredMessage('TANGGAL') }),
+  tglstatus: requiredText('TANGGAL'),
 
-  jenisorder_id: z
-    .number({
-      required_error: dynamicRequiredMessage('JENIS ORDERAN')
-    })
-    .min(1, { message: dynamicRequiredMessage('JENIS ORDERAN') }),
+  jenisorder_id: requiredText('JENIS ORDERAN'),
   jenisorder_nama: z.string().nullable().optional(),
 
-  statusjob: z
-    .number({
-      required_error: dynamicRequiredMessage('JENIS STATUS JOB')
-    })
-    .min(1, { message: dynamicRequiredMessage('JENIS STATUS JOB') }),
+  statusjob: requiredText('JENIS STATUS JOB'),
   statusjob_nama: z.string().nullable().optional(),
 
-  details: z.array(statusJobDetailSchema).min(1)
+  details: z.array(statusJobDetailSchema).min(1, {
+    message: 'DETAIL MINIMAL 1 BARIS'
+  })
 });
 export type statusJobHeaderInput = z.infer<typeof statusJobHeaderSchema>;

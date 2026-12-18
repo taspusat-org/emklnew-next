@@ -1,3 +1,7 @@
+// Id numerik di bawah adalah sisa era MSSQL dan TIDAK cocok dengan DB sekarang
+// (id jenis order & jenis status berupa teks uuid). Jangan dipakai untuk query
+// atau perbandingan; pakai nama (…NAMA) atau cari id lewat lookup. Ekspornya
+// dibiarkan karena FormShippingInstraction masih meng-import-nya.
 export const JENISORDERMUATAN = 1 as const;
 export const JENISORDERBONGKARAN = 2 as const;
 export const JENISORDERANIMPORT = 3 as const;
