@@ -1,4 +1,7 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { useRef } from 'react';
+import { useDispatch } from 'react-redux';
+import { UseFormReturn, useFormState } from 'react-hook-form';
+import { IoMdClose } from 'react-icons/io';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import {
   Form,
@@ -8,21 +11,28 @@ import {
   FormLabel,
   FormMessage
 } from '@/components/ui/form';
-import { useGetMenu } from '@/lib/server/useMenu';
-import { Button } from '@/components/ui/button';
-import { useEffect, useRef, useState } from 'react';
-import { useSelector } from 'react-redux';
-import { RootState } from '@/lib/store/store';
-import LookUp from '@/components/custom-ui/LookUp';
-import FormFooterButtons from '@/components/custom-ui/FormFooterButtons';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { IoMdClose } from 'react-icons/io';
-import { FaSave } from 'react-icons/fa';
-import { useDispatch } from 'react-redux';
-import { setSubmitClicked } from '@/lib/store/lookupSlice/lookupSlice';
+import LookUp from '@/components/custom-ui/LookUp';
 import InputCurrency from '@/components/custom-ui/InputCurrency';
-import { useFormState } from 'react-hook-form';
+import FormFooterButtons from '@/components/custom-ui/FormFooterButtons';
+import { setSubmitClicked } from '@/lib/store/lookupSlice/lookupSlice';
+import { useFormError } from '@/lib/hooks/formErrorContext';
+import { AsalKapalInput } from '@/lib/validations/asalkapal.validation';
+
+interface FormAsalKapalProps {
+  popOver: boolean;
+  setPopOver: (value: boolean) => void;
+  forms: UseFormReturn<AsalKapalInput>;
+  onSubmit: (keepOpenModal: boolean) => void;
+  mode: string;
+  handleClose: () => void;
+  isLoadingCreate: boolean;
+  isLoadingUpdate: boolean;
+  isLoadingDelete: boolean;
+}
+
+type LookupField = 'cabang_id' | 'container_id' | 'statusaktif';
+type LookupTextField = 'cabang' | 'container' | 'text';
 
 const FormAsalKapal = ({
   popOver,
@@ -34,68 +44,35 @@ const FormAsalKapal = ({
   isLoadingCreate,
   isLoadingUpdate,
   isLoadingDelete
-}: any) => {
-  const lookUpPropsStatusAktif = [
-    {
-      columns: [{ key: 'text', name: 'NAMA' }],
-      // filterby: { class: 'system', method: 'get' },
-      labelLookup: 'STATUS AKTIF LOOKUP',
-      required: true,
-      selectedRequired: false,
-      endpoint: 'parameter?grp=status+aktif',
-      label: 'STATUS AKTIF',
-      singleColumn: true,
-      pageSize: 20,
-      dataToPost: 'id',
-      showOnButton: true,
-      postData: 'text'
-    }
-  ];
-  const lookUpCabang = [
-    {
-      columns: [{ key: 'nama', name: 'NAMA' }],
-      // filterby: { class: 'system', method: 'get' },
-      labelLookup: 'Cabang LOOKUP',
-      required: true,
-      selectedRequired: false,
-      endpoint: 'cabang',
-      label: 'CABANG',
-      singleColumn: true,
-      pageSize: 20,
-      dataToPost: 'id',
-      showOnButton: true,
-      postData: 'nama'
-    }
-  ];
-
-  const lookUpContainer = [
-    {
-      columns: [{ key: 'nama', name: 'NAMA' }],
-      // filterby: { class: 'system', method: 'get' },
-      labelLookup: 'Container LOOKUP',
-      required: true,
-      selectedRequired: false,
-      endpoint: 'container',
-      label: 'CONTAINER',
-      singleColumn: true,
-      pageSize: 20,
-      dataToPost: 'id',
-      showOnButton: true,
-      postData: 'nama'
-    }
-  ];
-  const formRef = useRef<HTMLFormElement | null>(null); // Ref untuk form
-  const openName = useSelector((state: RootState) => state.lookup.openName);
+}: FormAsalKapalProps) => {
+  const formRef = useRef<HTMLFormElement | null>(null);
   const dispatch = useDispatch();
-  // Berlangganan error Zod agar LookUp bisa menampilkan pesan wajib walau
-  // kotaknya berisi teks tetapi id di baliknya kosong (kasus yang tidak
-  // tertangkap mekanisme submitClicked yang hanya cek input kosong).
+  const readOnly = mode === 'view' || mode === 'delete';
+  // Berlangganan error zod agar LookUp menampilkan pesan wajib walau kotaknya
+  // berisi teks tetapi id di baliknya kosong.
   const { errors } = useFormState({ control: forms.control });
+  const { errors: serverErrors } = useFormError();
+
+  const setLookupValue = (field: LookupField, id: unknown) => {
+    forms.setValue(field, id == null ? '' : String(id), {
+      shouldValidate: forms.formState.isSubmitted
+    });
+  };
+
+  const setLookupText = (field: LookupTextField, text: unknown) => {
+    forms.setValue(field, text == null ? '' : String(text));
+  };
+
+  const lookupError = (field: LookupField) =>
+    (errors[field]?.message as string | undefined) ?? serverErrors[field];
 
   return (
     <Dialog open={popOver} onOpenChange={setPopOver}>
       <DialogTitle hidden={true}>Title</DialogTitle>
-      <DialogContent className="flex h-full min-w-full flex-col overflow-hidden border border-border bg-background">
+      <DialogContent
+        aria-describedby={undefined}
+        className="flex h-full min-w-full flex-col overflow-hidden border border-border bg-background"
+      >
         <div className="flex items-center justify-between bg-background-form-header px-2 py-2">
           <h2 className="text-sm font-semibold">
             {mode === 'add'
@@ -116,12 +93,16 @@ const FormAsalKapal = ({
             <IoMdClose className="h-5 w-5 font-bold text-white" />
           </div>
         </div>
+
         <div className="h-full flex-1 overflow-y-auto bg-background-card pl-1 pr-2">
           <div className="h-full bg-background-card px-5 py-3">
             <Form {...forms}>
               <form
                 ref={formRef}
-                onSubmit={onSubmit}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onSubmit(false);
+                }}
                 className="flex h-full flex-col gap-6"
               >
                 <div className="flex h-[100%] flex-col gap-2 lg:gap-3">
@@ -131,25 +112,31 @@ const FormAsalKapal = ({
                         required={true}
                         className="text-sm font-semibold"
                       >
-                        Cabang
+                        CABANG
                       </FormLabel>
                     </div>
                     <div className="w-full lg:w-[85%]">
-                      {lookUpCabang.map((props, index) => (
-                        <LookUp
-                          key={index}
-                          {...props}
-                          lookupValue={(id) =>
-                            forms.setValue('cabang_id', id as string, {
-                              shouldValidate: true
-                            })
-                          }
-                          inputLookupValue={forms.getValues('cabang_id')}
-                          lookupNama={forms.getValues('cabang')}
-                          errorMessage={errors?.cabang_id?.message as string}
-                          disabled={mode === 'view' || mode === 'delete'}
-                        />
-                      ))}
+                      <LookUp
+                        columns={[{ key: 'nama', name: 'NAMA' }]}
+                        labelLookup="CABANG LOOKUP"
+                        required={true}
+                        selectedRequired={false}
+                        endpoint="cabang"
+                        label="CABANG"
+                        singleColumn={true}
+                        pageSize={20}
+                        showOnButton={true}
+                        postData="nama"
+                        dataToPost="id"
+                        lookupValue={(id) => setLookupValue('cabang_id', id)}
+                        onSelectRow={(row) =>
+                          setLookupText('cabang', row?.nama)
+                        }
+                        inputLookupValue={forms.getValues('cabang_id')}
+                        lookupNama={forms.getValues('cabang') ?? undefined}
+                        errorMessage={lookupError('cabang_id')}
+                        disabled={readOnly}
+                      />
                     </div>
                   </div>
 
@@ -162,7 +149,7 @@ const FormAsalKapal = ({
                           required={true}
                           className="font-semibold lg:w-[15%]"
                         >
-                          Keterangan
+                          KETERANGAN
                         </FormLabel>
                         <div className="flex flex-col lg:w-[85%]">
                           <FormControl>
@@ -170,7 +157,7 @@ const FormAsalKapal = ({
                               {...field}
                               value={field.value ?? ''}
                               type="text"
-                              readOnly={mode === 'view' || mode === 'delete'}
+                              readOnly={readOnly}
                             />
                           </FormControl>
                           <FormMessage />
@@ -188,16 +175,14 @@ const FormAsalKapal = ({
                           required={true}
                           className="font-semibold lg:w-[15%]"
                         >
-                          Nominal
+                          NOMINAL
                         </FormLabel>
                         <div className="flex flex-col lg:w-[85%]">
                           <FormControl>
                             <InputCurrency
                               value={field.value ?? ''}
-                              readOnly={mode === 'view' || mode === 'delete'}
-                              onValueChange={(value: any) =>
-                                forms.setValue('nominal', value)
-                              }
+                              readOnly={readOnly}
+                              onValueChange={(value) => field.onChange(value)}
                             />
                           </FormControl>
                           <FormMessage />
@@ -212,25 +197,31 @@ const FormAsalKapal = ({
                         required={true}
                         className="text-sm font-semibold"
                       >
-                        Container
+                        CONTAINER
                       </FormLabel>
                     </div>
                     <div className="w-full lg:w-[85%]">
-                      {lookUpContainer.map((props, index) => (
-                        <LookUp
-                          key={index}
-                          {...props}
-                          lookupValue={(id) =>
-                            forms.setValue('container_id', id as string, {
-                              shouldValidate: true
-                            })
-                          }
-                          inputLookupValue={forms.getValues('container_id')}
-                          lookupNama={forms.getValues('container')}
-                          errorMessage={errors?.container_id?.message as string}
-                          disabled={mode === 'view' || mode === 'delete'}
-                        />
-                      ))}
+                      <LookUp
+                        columns={[{ key: 'nama', name: 'NAMA' }]}
+                        labelLookup="CONTAINER LOOKUP"
+                        required={true}
+                        selectedRequired={false}
+                        endpoint="container"
+                        label="CONTAINER"
+                        singleColumn={true}
+                        pageSize={20}
+                        showOnButton={true}
+                        postData="nama"
+                        dataToPost="id"
+                        lookupValue={(id) => setLookupValue('container_id', id)}
+                        onSelectRow={(row) =>
+                          setLookupText('container', row?.nama)
+                        }
+                        inputLookupValue={forms.getValues('container_id')}
+                        lookupNama={forms.getValues('container') ?? undefined}
+                        errorMessage={lookupError('container_id')}
+                        disabled={readOnly}
+                      />
                     </div>
                   </div>
 
@@ -240,25 +231,29 @@ const FormAsalKapal = ({
                         required={true}
                         className="text-sm font-semibold"
                       >
-                        Status Aktif
+                        STATUS AKTIF
                       </FormLabel>
                     </div>
                     <div className="w-full lg:w-[85%]">
-                      {lookUpPropsStatusAktif.map((props, index) => (
-                        <LookUp
-                          key={index}
-                          {...props}
-                          lookupValue={(id) =>
-                            forms.setValue('statusaktif', id as string, {
-                              shouldValidate: true
-                            })
-                          }
-                          inputLookupValue={forms.getValues('statusaktif')}
-                          lookupNama={forms.getValues('statusaktif_nama')}
-                          errorMessage={errors?.statusaktif?.message as string}
-                          disabled={mode === 'view' || mode === 'delete'}
-                        />
-                      ))}
+                      <LookUp
+                        columns={[{ key: 'text', name: 'STATUS' }]}
+                        labelLookup="STATUS AKTIF LOOKUP"
+                        required={true}
+                        selectedRequired={false}
+                        endpoint="parameter?grp=status+aktif"
+                        label="STATUS AKTIF"
+                        singleColumn={true}
+                        pageSize={20}
+                        showOnButton={true}
+                        postData="text"
+                        dataToPost="id"
+                        lookupValue={(id) => setLookupValue('statusaktif', id)}
+                        onSelectRow={(row) => setLookupText('text', row?.text)}
+                        inputLookupValue={forms.getValues('statusaktif')}
+                        lookupNama={forms.getValues('text') ?? undefined}
+                        errorMessage={lookupError('statusaktif')}
+                        disabled={readOnly}
+                      />
                     </div>
                   </div>
                 </div>
@@ -266,12 +261,14 @@ const FormAsalKapal = ({
             </Form>
           </div>
         </div>
+
         <FormFooterButtons
           mode={mode}
           onSave={() => {
             onSubmit(false);
             dispatch(setSubmitClicked(true));
           }}
+          deleteMode={mode === 'delete'}
           onSaveAndAdd={() => {
             onSubmit(true);
             dispatch(setSubmitClicked(true));
@@ -280,7 +277,6 @@ const FormAsalKapal = ({
           isLoadingCreate={isLoadingCreate}
           isLoadingUpdate={isLoadingUpdate}
           isLoadingDelete={isLoadingDelete}
-          deleteMode={mode === 'delete'}
         />
       </DialogContent>
     </Dialog>

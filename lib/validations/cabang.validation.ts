@@ -11,6 +11,7 @@ export const cabangSchema = z.object({
   nama: z.string().nonempty({ message: dynamicRequiredMessage('NAMA') }),
   keterangan: z
     .string()
+    .trim()
     .nonempty({ message: dynamicRequiredMessage('KETERANGAN') }),
   statusaktif: z
     .string()
