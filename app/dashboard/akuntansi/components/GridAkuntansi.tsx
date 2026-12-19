@@ -165,7 +165,6 @@ const GridAkuntansi = () => {
     sortDirection: 'asc'
   });
   const [inputValue, setInputValue] = useState('');
-  const [filterResetKey, setFilterResetKey] = useState(0);
   const [selectedRow, setSelectedRow] = useState(0);
   const [selectedCellKey, setSelectedCellKey] = useState<string>('nomor');
   const [checkedRows, setCheckedRows] = useState<Set<string>>(new Set());
@@ -453,7 +452,6 @@ const GridAkuntansi = () => {
       filters: { ...EMPTY_FILTERS },
       page: 1
     }));
-    setFilterResetKey((key) => key + 1);
     setCheckedRows(new Set());
     resetBufferingCache();
   }, [cancelInFlight, cancelPendingFilter, resetBufferingCache]);
@@ -633,12 +631,12 @@ const GridAkuntansi = () => {
             'statusaktif',
             'Status Aktif',
             <FilterOptions
-              key={`statusaktif-${filterResetKey}`}
               columnKey="statusaktif"
               endpoint="parameter"
               value="id"
               label="text"
               filterBy={{ grp: 'STATUS AKTIF', subgrp: 'STATUS AKTIF' }}
+              selectedValue={filters.filters.statusaktif}
               onChange={(value) =>
                 handleFilterInputChange('statusaktif', value)
               }
@@ -688,7 +686,6 @@ const GridAkuntansi = () => {
     checkedRows,
     isAllSelected,
     minVisiblePage,
-    filterResetKey,
     handleSort,
     handleFilterInputChange,
     handleClearFilter,
@@ -794,7 +791,6 @@ const GridAkuntansi = () => {
     activeFilterInputRef.current = inputRef.current;
     pendingSelectIdxRef.current = 1;
 
-    if (filters.filters.statusaktif) setFilterResetKey((key) => key + 1);
     setInputValue(searchValue);
     setFilters((prev) => ({
       ...prev,

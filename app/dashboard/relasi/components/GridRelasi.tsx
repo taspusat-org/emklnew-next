@@ -166,11 +166,6 @@ const EMPTY_FORM: Record<FormField, string> = {
 };
 const FORM_FIELDS = Object.keys(EMPTY_FORM) as FormField[];
 
-const STATUS_KEYS: StatusColumnKey[] = [
-  'statusrelasi',
-  'statustitip',
-  'statusaktif'
-];
 const STATUS_MEMO = {
   statusrelasi: 'statusrelasi_memo',
   statustitip: 'statustitip_memo',
@@ -213,7 +208,6 @@ const GridRelasi = () => {
     sortDirection: 'asc'
   });
   const [inputValue, setInputValue] = useState('');
-  const [filterResetKey, setFilterResetKey] = useState(0);
   const [selectedRow, setSelectedRow] = useState(0);
   const [selectedCellKey, setSelectedCellKey] = useState<string>('nomor');
   const [checkedRows, setCheckedRows] = useState<Set<string>>(new Set());
@@ -496,7 +490,6 @@ const GridRelasi = () => {
       filters: { ...EMPTY_FILTERS },
       page: 1
     }));
-    setFilterResetKey((key) => key + 1);
     setCheckedRows(new Set());
     resetBufferingCache();
   }, [cancelInFlight, cancelPendingFilter, resetBufferingCache]);
@@ -656,12 +649,12 @@ const GridRelasi = () => {
           key,
           label,
           <FilterOptions
-            key={`${key}-${filterResetKey}`}
             columnKey={key}
             endpoint="parameter"
             value="id"
             label="text"
             filterBy={{ grp, subgrp: grp }}
+            selectedValue={filters.filters[key]}
             onChange={(value) => handleFilterInputChange(key, value)}
           />
         ),
@@ -771,7 +764,6 @@ const GridRelasi = () => {
     checkedRows,
     isAllSelected,
     minVisiblePage,
-    filterResetKey,
     handleSort,
     handleFilterInputChange,
     handleClearFilter,
@@ -877,9 +869,6 @@ const GridRelasi = () => {
     activeFilterInputRef.current = inputRef.current;
     pendingSelectIdxRef.current = 1;
 
-    if (STATUS_KEYS.some((key) => filters.filters[key])) {
-      setFilterResetKey((key) => key + 1);
-    }
     setInputValue(searchValue);
     setFilters((prev) => ({
       ...prev,
