@@ -1,19 +1,25 @@
 'use client';
 
-import PageContainer from '@/components/layout/page-container';
-import GridAsalKapal from './component/GridAsalKapal';
-import { fieldLength } from '@/lib/apis/field-length.api';
 import React, { useEffect } from 'react';
 import { useDispatch } from 'react-redux';
-import { setFieldLength } from '@/lib/store/field-length/fieldLengthSlice';
+import PageContainer from '@/components/layout/page-container';
+import { getAllCabangFn } from '@/lib/apis/cabang.api';
+import { getContainerFn } from '@/lib/apis/container.api';
+import { fieldLength } from '@/lib/apis/field-length.api';
 import { getParameterFn } from '@/lib/apis/parameter.api';
+import { setFieldLength } from '@/lib/store/field-length/fieldLengthSlice';
 import {
   setData,
   setDefault,
   setType
 } from '@/lib/store/lookupSlice/lookupSlice';
-import { getContainerFn } from '@/lib/apis/container.api';
-import { getAllCabangFn } from '@/lib/apis/cabang.api';
+import { IParameter } from '@/lib/types/parameter.type';
+import GridAsalKapal from './component/GridAsalKapal';
+
+// Baris non-default menyimpan default sebagai '' (bukan null), jadi cari yang
+// benar-benar bertanda 'YA'.
+const findDefault = (rows: ReadonlyArray<object>) =>
+  rows.some((row) => 'default' in row && row.default === 'YA') ? 'YA' : '';
 
 const Page = () => {
   const dispatch = useDispatch();
@@ -21,63 +27,47 @@ const Page = () => {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const result = await fieldLength('asalkapal');
-        dispatch(setFieldLength(result.data));
+        const fieldLengthResult = await fieldLength('asalkapal');
+        dispatch(setFieldLength(fieldLengthResult.data));
 
-        const [getCabangLookup, getContainerLookup, getStatusAktifLookup] =
+        const [cabangLookup, containerLookup, parameterLookup] =
           await Promise.all([
             getAllCabangFn({ isLookUp: 'true' }),
             getContainerFn({ isLookUp: 'true' }),
             getParameterFn({ isLookUp: 'true' })
           ]);
 
-        // CABANG
-        if (getCabangLookup.type === 'local') {
-          dispatch(setData({ key: 'CABANG', data: getCabangLookup.data }));
-          const defaultValue =
-            getCabangLookup.data
-              .map((item: any) => item.default)
-              .find((val: any) => val !== null) || '';
+        const lookups = [
+          { key: 'CABANG', result: cabangLookup },
+          { key: 'CONTAINER', result: containerLookup }
+        ];
+        lookups.forEach(({ key, result }) => {
+          if (result.type === 'local' && result.data) {
+            dispatch(setData({ key, data: result.data }));
+            dispatch(setDefault({ key, isdefault: findDefault(result.data) }));
+          }
+          dispatch(setType({ key, type: result.type }));
+        });
 
-          dispatch(setDefault({ key: 'CABANG', isdefault: defaultValue }));
-        }
-        dispatch(setType({ key: 'CABANG', type: getCabangLookup.type }));
-
-        // CONTAINER
-        if (getContainerLookup.type === 'local') {
-          dispatch(
-            setData({ key: 'CONTAINER', data: getContainerLookup.data })
+        if (parameterLookup.type === 'local' && parameterLookup.data) {
+          const statusAktif = parameterLookup.data.filter(
+            (item: IParameter) => item.grp === 'STATUS AKTIF'
           );
-          const defaultValue =
-            getContainerLookup.data
-              .map((item: any) => item.default)
-              .find((val: any) => val !== null) || '';
-
-          dispatch(setDefault({ key: 'CONTAINER', isdefault: defaultValue }));
-        }
-        dispatch(setType({ key: 'CONTAINER', type: getContainerLookup.type }));
-
-        if (getStatusAktifLookup.type === 'local') {
-          const grpsToFilter = ['STATUS AKTIF'];
-
-          grpsToFilter.forEach((grp) => {
-            const filteredData = getStatusAktifLookup.data.filter(
-              (item: any) => item.grp === grp
+          if (statusAktif.length > 0) {
+            dispatch(setData({ key: 'STATUS AKTIF', data: statusAktif }));
+            dispatch(
+              setType({ key: 'STATUS AKTIF', type: parameterLookup.type })
             );
-            //
-
-            dispatch(setData({ key: grp, data: filteredData }));
-            dispatch(setType({ key: grp, type: getStatusAktifLookup.type }));
-
-            const defaultValue = filteredData
-              .map((item: any) => item.default)
-              .find((val: any) => val !== null || '');
-
-            dispatch(setDefault({ key: grp, isdefault: String(defaultValue) }));
-          });
+            dispatch(
+              setDefault({
+                key: 'STATUS AKTIF',
+                isdefault: findDefault(statusAktif)
+              })
+            );
+          }
         }
-      } catch (err) {
-        console.error('Error fetching data:', err);
+      } catch {
+        // Lookup gagal dimuat: LookUp tetap bisa query on-demand.
       }
     };
 
@@ -87,7 +77,7 @@ const Page = () => {
   return (
     <PageContainer scrollable>
       <div className="grid h-fit grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-7">
-        <div className="col-span-10 h-[500px]">
+        <div className="col-span-7 h-[500px]">
           <GridAsalKapal />
         </div>
       </div>

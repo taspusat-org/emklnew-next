@@ -29,12 +29,11 @@ export const useGetJenisMuatan = (
   signal?: AbortSignal
 ) => {
   return useQuery(
-    ['jenismuatans', filters],
+    ['jenismuatan', filters],
     async () => await getJenisMuatanFn(filters, signal),
     {
-      // Jangan fetch saat page < 1 (mis. trik setCurrentPage(0) untuk memaksa
-      // refetch). Backend menolak page=0 (min 1) → 400. cacheTime:0 tetap
-      // menjamin refetch saat page kembali ke nilai valid.
+      // Backend menolak page < 1; cacheTime 0 tetap menjamin refetch saat page
+      // kembali ke nilai valid.
       enabled: !signal?.aborted && (filters.page ?? 1) >= 1,
       staleTime: 0,
       cacheTime: 0
@@ -42,106 +41,51 @@ export const useGetJenisMuatan = (
   );
 };
 
-export const useCreateJenisMuatan = () => {
+/** 400 berbentuk array issue -> error per field; selain itu alert. */
+const useMutationErrorHandler = () => {
   const { setError } = useFormError();
-  const queryClient = useQueryClient();
   const { alert } = useAlert();
 
-  return useMutation(storeJenisMuatanFn, {
-    onSuccess: () => {
-      void queryClient.invalidateQueries('jenismuatans'); //pake s karena sebagai penamaan aja, karena kita pake mutasi, jadi pas crud dan ada data berubah kita ga fetch manual, pake ini aja asal keynya sama
-    },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
+  return (error: AxiosError) => {
+    const errorResponse = error.response?.data as IErrorResponse;
+    if (errorResponse === undefined) return;
 
-      if (errorResponse !== undefined) {
-        // Menangani error berdasarkan path
-        const errorFields = errorResponse.message || [];
-
-        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          // Iterasi error message dan set error di form
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
-
-            setError(path, err.message); // Update error di context
-          });
-        } else {
-          alert({
-            title: errorResponse.message ?? 'Gagal',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-        }
-      }
+    const errorFields = errorResponse.message || [];
+    if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
+      errorFields.forEach((err: { path: string[]; message: string }) => {
+        setError(err.path[0], err.message);
+      });
+    } else {
+      alert({
+        title: errorResponse.message ?? 'Gagal',
+        variant: 'danger',
+        submitText: 'OK'
+      });
     }
-  });
+  };
+};
+
+// Create & update sengaja TIDAK invalidateQueries: GridJenisMuatan memakai
+// pagedData dari respons untuk data + fokus baris. Refetch tambahan bisa tiba
+// paling akhir dan menimpa fokus.
+export const useCreateJenisMuatan = () => {
+  const onError = useMutationErrorHandler();
+  return useMutation(storeJenisMuatanFn, { onError });
+};
+
+export const useUpdateJenisMuatan = () => {
+  const onError = useMutationErrorHandler();
+  return useMutation(updateJenisMuatanFn, { onError });
 };
 
 export const useDeleteJenisMuatan = () => {
-  const { setError } = useFormError();
   const queryClient = useQueryClient();
-  const { alert } = useAlert();
+  const onError = useMutationErrorHandler();
 
   return useMutation(deleteJenisMuatanFn, {
     onSuccess: () => {
-      void queryClient.invalidateQueries('jenismuatans');
+      void queryClient.invalidateQueries('jenismuatan');
     },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
-
-      if (errorResponse !== undefined) {
-        // Menangani error berdasarkan path
-        const errorFields = errorResponse.message || [];
-
-        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          // Iterasi error message dan set error di form
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
-
-            setError(path, err.message); // Update error di context
-          });
-        } else {
-          alert({
-            title: errorResponse.message ?? 'Gagal',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-        }
-      }
-    }
-  });
-};
-export const useUpdateJenisMuatan = () => {
-  const { setError } = useFormError();
-  const queryClient = useQueryClient();
-  const { alert } = useAlert();
-
-  return useMutation(updateJenisMuatanFn, {
-    onSuccess: () => {
-      void queryClient.invalidateQueries('jenismuatans');
-    },
-    onError: (error: AxiosError) => {
-      const errorResponse = error.response?.data as IErrorResponse;
-
-      if (errorResponse !== undefined) {
-        // Menangani error berdasarkan path
-        const errorFields = errorResponse.message || [];
-
-        if (errorResponse.statusCode === 400 && Array.isArray(errorFields)) {
-          // Iterasi error message dan set error di form
-          errorFields?.forEach((err: { path: string[]; message: string }) => {
-            const path = err.path[0]; // Ambil path error pertama (misalnya 'nama', 'akuntansi_id')
-
-            setError(path, err.message); // Update error di context
-          });
-        } else {
-          alert({
-            title: errorResponse.message ?? 'Gagal',
-            variant: 'danger',
-            submitText: 'OK'
-          });
-        }
-      }
-    }
+    onError
   });
 };

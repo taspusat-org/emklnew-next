@@ -1,100 +1,44 @@
 'use client';
 
 import FilterGrid from './components/FilterGrid';
-import React, { useEffect, useMemo, useState } from 'react';
-import { useSelector, useDispatch } from 'react-redux';
+import React, { useEffect, useState } from 'react';
+import { useSelector } from 'react-redux';
 import { fieldLength } from '@/lib/apis/field-length.api';
 import PageContainer from '@/components/layout/page-container';
-import {
-  setData,
-  setDefault,
-  setType
-} from '@/lib/store/lookupSlice/lookupSlice';
 import { RootState } from '@/lib/store/store';
 import {
-  JENISORDERMUATAN,
-  JENISORDERANIMPORT,
-  JENISORDERANEKSPORT,
-  JENISORDERBONGKARAN,
-  statusJobMasukGudang,
-  statusJobTurunDepo,
-  statusJobKeluarGudang,
-  statusJobTerimaSjPabrik,
-  JENISORDERMUATANNAMA,
-  STATUSJOBMASUKGUDANGNAMA,
   JENISORDERBONGKARANNAMA,
   JENISORDERANIMPORTNAMA,
-  JENISORDERANEKSPORTNAMA,
-  statusJobTurunDepoNama,
-  statusJobKeluarGudangNama,
-  statusJobTerimaSjPabrikNama
+  JENISORDERANEKSPORTNAMA
 } from '@/constants/statusjob';
 import GridStatusJobMasukGudang from './components/GridStatusJobMasukGudang';
 import GridStatusJob from './components/GridStatusJob';
 
-interface ApiResponse {
-  type: string;
-  data: any; // Define a more specific type for data if possible
-}
+// Jenis order yang detail status jobnya belum dibuat (grid detail kosong).
+const JENIS_TANPA_DETAIL: readonly string[] = [
+  JENISORDERBONGKARANNAMA,
+  JENISORDERANIMPORTNAMA,
+  JENISORDERANEKSPORTNAMA
+];
 
 const Page = () => {
-  const dispatch = useDispatch();
   const [modegrid, setModeGrid] = useState<string>('');
-  const [modegridStatusJob, setModeGridStatusJob] = useState<string>('');
-  const { selectedJenisOrderanNama, selectedJenisStatusJobNama, onReload } =
-    useSelector((state: RootState) => state.filter);
+  const { selectedJenisOrderanNama, onReload } = useSelector(
+    (state: RootState) => state.filter
+  );
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const fieldLengthResult = await fieldLength('statusjob');
-      } catch (err) {
-        console.error('Error fetching data:', err);
-      }
-    };
+    fieldLength('statusjob').catch((err) => {
+      console.error('Error fetching data:', err);
+    });
+  }, []);
 
-    fetchData();
-  }, [dispatch]);
-
-  // const renderedGrid = () => {
-  //   switch (selectedJenisOrderan) {
-  //     case JENISORDERMUATAN:
-  //       switch (selectedJenisStatusJob) {
-  //         case statusJobMasukGudang:
-  //           return <GridStatusJobMasukGudang />;
-  //         case statusJobTurunDepo:
-  //           return <></>;
-  //         case statusJobKeluarGudang:
-  //           return <></>;
-  //         case statusJobTerimaSjPabrik:
-  //           return <></>;
-  //         default:
-  //           return <GridStatusJobMasukGudang />;
-  //       }
-
-  //     case JENISORDERBONGKARAN:
-  //       return <></>;
-  //     case JENISORDERANIMPORT:
-  //       return <></>;
-  //     case JENISORDERANEKSPORT:
-  //       return <></>;
-
-  //     default:
-  //       switch (selectedJenisStatusJob) {
-  //         case statusJobMasukGudang:
-  //           return <GridStatusJobMasukGudang />;
-  //         default:
-  //           return <GridStatusJobMasukGudang />;
-  //       }
-  //   }
-  // };
-
+  // Jenis orderan yang menentukan grid detail dipasang saat Reload.
   useEffect(() => {
     if (onReload) {
       setModeGrid(selectedJenisOrderanNama);
-      setModeGridStatusJob(selectedJenisStatusJobNama);
     }
-  }, [onReload, selectedJenisOrderanNama, selectedJenisStatusJobNama]);
+  }, [onReload, selectedJenisOrderanNama]);
 
   return (
     <PageContainer scrollable>
@@ -106,24 +50,9 @@ const Page = () => {
           <GridStatusJob />
         </div>
         <div className="col-span-10 h-[500px]">
-          {/* {renderedGrid} */}
-          {modegrid == JENISORDERMUATANNAMA ? (
-            modegridStatusJob === STATUSJOBMASUKGUDANGNAMA ? (
-              <GridStatusJobMasukGudang />
-            ) : modegridStatusJob === statusJobTurunDepoNama ? (
-              <></>
-            ) : modegridStatusJob === statusJobKeluarGudangNama ? (
-              <></>
-            ) : modegridStatusJob === statusJobTerimaSjPabrikNama ? (
-              <></>
-            ) : (
-              <GridStatusJobMasukGudang />
-            )
-          ) : modegrid == JENISORDERBONGKARANNAMA ? (
-            <></>
-          ) : modegrid == JENISORDERANIMPORTNAMA ? (
-            <></>
-          ) : modegrid == JENISORDERANEKSPORTNAMA ? (
+          {/* Satu detail yang sama dipakai keempat status MUATAN (MASUK GUDANG,
+              TURUN DEPO, KELUAR GUDANG, TERIMA SJ PABRIK). */}
+          {JENIS_TANPA_DETAIL.includes(modegrid) ? (
             <></>
           ) : (
             <GridStatusJobMasukGudang />

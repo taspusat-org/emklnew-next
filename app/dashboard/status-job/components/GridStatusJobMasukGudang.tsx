@@ -15,7 +15,6 @@ import { EmptyRowsRenderer } from '@/components/EmptyRows';
 import { useFormError } from '@/lib/hooks/formErrorContext';
 import FilterInput from '@/components/custom-ui/FilterInput';
 import { FaSort, FaSortDown, FaSortUp, FaTimes } from 'react-icons/fa';
-import { JENISORDERMUATAN, statusJobMasukGudang } from '@/constants/statusjob';
 import React, {
   useCallback,
   useEffect,
@@ -52,8 +51,6 @@ import { highlightText } from '@/components/custom-ui/HighlightText';
 import { useTheme } from 'next-themes';
 
 interface Filter {
-  page: number;
-  limit: number;
   search: string;
   filters: typeof filterStatusJobMasukGudang;
   sortBy: string;
@@ -66,14 +63,13 @@ const GridStatusJobMasukGudang = () => {
   const { theme, resolvedTheme } = useTheme();
   const isDark = theme === 'dark' || resolvedTheme === 'dark';
   const { user } = useSelector((state: RootState) => state.auth);
+  // Kelompok (tanggal + jenis order + jenis status) = baris header terpilih di
+  // GridStatusJob; semua id berupa teks (uuid).
   const headerData = useSelector((state: RootState) => state.header.headerData);
-  const {
-    selectedJenisOrderan,
-    selectedJenisOrderanNama,
-    selectedJenisStatusJob,
-    selectedJenisStatusJobNama,
-    onReload
-  } = useSelector((state: RootState) => state.filter);
+  const groupFilters = {
+    jenisOrderan: String(headerData?.jenisorder_id ?? ''),
+    jenisStatusJob: String(headerData?.statusjob ?? '')
+  };
 
   const gridRef = useRef<DataGridHandle>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -86,20 +82,11 @@ const GridStatusJobMasukGudang = () => {
     Map<keyof Filter['filters'], ReturnType<typeof setTimeout>>
   >(new Map());
 
-  const [hasMore, setHasMore] = useState(true);
-  const [totalPages, setTotalPages] = useState(1);
   const [inputValue, setInputValue] = useState('');
   const [dataGridKey, setDataGridKey] = useState(0);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [isFirstLoad, setIsFirstLoad] = useState(true);
-  const [isDataUpdated, setIsDataUpdated] = useState(false);
   const [selectedRow, setSelectedRow] = useState<number>(0);
-  const [selectedCol, setSelectedCol] = useState<number>(0);
-  const [reloadForm, setReloadForm] = useState<boolean>(false);
   const [rows, setRows] = useState<StatusJobMasukGudang[]>([]);
-  const [isFetchingManually, setIsFetchingManually] = useState(false);
   const [columnsOrder, setColumnsOrder] = useState<readonly number[]>([]);
-  const [fetchedPages, setFetchedPages] = useState<Set<number>>(new Set([1]));
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -108,28 +95,24 @@ const GridStatusJobMasukGudang = () => {
     {}
   );
   const [filters, setFilters] = useState<Filter>({
-    page: 1,
-    limit: 30,
-    filters: {
-      ...filterStatusJobMasukGudang,
-      // tglDari: selectedDate,
-      // tglSampai: selectedDate2,
-      jenisOrderan: String(selectedJenisOrderan),
-      jenisStatusJob: String(selectedJenisStatusJob)
-    },
+    filters: { ...filterStatusJobMasukGudang },
     search: '',
-    sortBy: 'tglstatus',
+    // Urutan awal backend: nomor job (job_nama) naik.
+    sortBy: 'job_text',
     sortDirection: 'asc'
   });
-  const [prevFilters, setPrevFilters] = useState<Filter>(filters);
 
+  // Tanpa page/limit: backend mengembalikan SEMUA job kelompok terpilih.
   const {
     data: allDataDetailStatusJob,
-    isLoading: isLoadingStatusJobMasukGudang,
-    refetch
+    isLoading: isLoadingStatusJobMasukGudang
   } = useGetAllStatusJobMasukGudangByTglStatus(
     headerData?.tglstatus ?? '',
-    { ...filters, page: currentPage },
+    {
+      ...filters,
+      // Jenis order & jenis status mengikuti baris header terpilih.
+      filters: { ...filters.filters, ...groupFilters }
+    },
     abortControllerRef.current?.signal
   );
 
@@ -138,11 +121,9 @@ const GridStatusJobMasukGudang = () => {
       setFilters((prev) => ({
         ...prev,
         filters: { ...prev.filters, [colKey]: value },
-        page: 1,
         search: ''
       }));
       setRows([]);
-      setCurrentPage(1);
       setSelectedRow(0);
     }, 300) // Bisa dikurangi jadi 250-300ms
   ).current;
@@ -167,14 +148,10 @@ const GridStatusJobMasukGudang = () => {
 
     debounceTimerRef.current = setTimeout(() => {
       // Mengupdate filter setelah debounce
-      setCurrentPage(1);
       setFilters((prev) => ({
         ...prev,
-        filters: filterStatusJobMasukGudang, // Gunakan filter yang relevan
-        jenisOrderan: String(selectedJenisOrderan),
-        jenisStatusJob: String(selectedJenisStatusJob),
-        search: searchValue,
-        page: 1
+        filters: { ...filterStatusJobMasukGudang }, // filter kolom dikosongkan
+        search: searchValue
       }));
 
       setTimeout(() => {
@@ -187,7 +164,6 @@ const GridStatusJobMasukGudang = () => {
         }
       }, 200);
       setSelectedRow(0);
-      setCurrentPage(1);
       setRows([]);
     }, 300); // Mengatur debounce hanya untuk update filter
   };
@@ -198,11 +174,9 @@ const GridStatusJobMasukGudang = () => {
 
     setFilters((prev) => ({
       ...prev,
-      filters: { ...prev.filters, [colKey]: '' },
-      page: 1
+      filters: { ...prev.filters, [colKey]: '' }
     }));
     setRows([]);
-    setCurrentPage(1);
   }, []);
 
   const handleClearInput = () => {
@@ -211,8 +185,7 @@ const GridStatusJobMasukGudang = () => {
       filters: {
         ...prev.filters
       },
-      search: '',
-      page: 1
+      search: ''
     }));
     setInputValue('');
   };
@@ -236,15 +209,12 @@ const GridStatusJobMasukGudang = () => {
     setFilters((prevFilters) => ({
       ...prevFilters,
       sortBy: column,
-      sortDirection: newSortOrder,
-      page: 1
+      sortDirection: newSortOrder
     }));
     setTimeout(() => {
       gridRef?.current?.selectCell({ rowIdx: 0, idx: displayIndex });
     }, 250);
     setSelectedRow(0);
-    setCurrentPage(1);
-    setFetchedPages(new Set([1]));
     setRows([]);
   };
 
@@ -267,9 +237,9 @@ const GridStatusJobMasukGudang = () => {
                 setFilters({
                   ...filters,
                   search: '',
-                  filters: filterStatusJobMasukGudang
-                }),
-                  setInputValue('');
+                  filters: { ...filterStatusJobMasukGudang }
+                });
+                setInputValue('');
                 setTimeout(() => {
                   gridRef?.current?.selectCell({ rowIdx: 0, idx: 1 });
                 }, 0);
@@ -966,47 +936,6 @@ const GridStatusJobMasukGudang = () => {
     return row.id;
   }
 
-  function isAtTop({ currentTarget }: React.UIEvent<HTMLDivElement>): boolean {
-    return currentTarget.scrollTop <= 10;
-  }
-
-  function isAtBottom(event: React.UIEvent<HTMLDivElement>): boolean {
-    const { currentTarget } = event;
-    if (!currentTarget) return false;
-
-    return (
-      currentTarget.scrollTop + currentTarget.clientHeight >=
-      currentTarget.scrollHeight - 2
-    );
-  }
-
-  async function handleScroll(event: React.UIEvent<HTMLDivElement>) {
-    if (isLoadingStatusJobMasukGudang || !hasMore || rows.length === 0) return;
-
-    const findUnfetchedPage = (pageOffset: number) => {
-      let page = currentPage + pageOffset;
-      while (page > 0 && fetchedPages.has(page)) {
-        page += pageOffset;
-      }
-      return page > 0 ? page : null;
-    };
-
-    if (isAtBottom(event)) {
-      const nextPage = findUnfetchedPage(1);
-
-      if (nextPage && nextPage <= totalPages && !fetchedPages.has(nextPage)) {
-        setCurrentPage(nextPage);
-      }
-    }
-
-    if (isAtTop(event)) {
-      const prevPage = findUnfetchedPage(-1);
-      if (prevPage && !fetchedPages.has(prevPage)) {
-        setCurrentPage(prevPage);
-      }
-    }
-  }
-
   async function handleKeyDown(
     args: CellKeyDownArgs<StatusJobMasukGudang>,
     event: React.KeyboardEvent
@@ -1026,14 +955,6 @@ const GridStatusJobMasukGudang = () => {
         if (prev === null) return firstDataRowIndex;
         const newRow = Math.max(prev - 1, firstDataRowIndex);
         return newRow;
-      });
-    } else if (event.key === 'ArrowRight') {
-      setSelectedCol((prev) => {
-        return Math.min(prev + 1, columns.length - 1);
-      });
-    } else if (event.key === 'ArrowLeft') {
-      setSelectedCol((prev) => {
-        return Math.max(prev - 1, 0);
       });
     } else if (event.key === 'PageDown') {
       setSelectedRow((prev) => {
@@ -1082,34 +1003,13 @@ const GridStatusJobMasukGudang = () => {
   //   }
   // }, [selectedJenisOrderan, selectedJenisStatusJob]);
 
+  // Baris detail = respons backend apa adanya (kolom view vstatusjob). Tanpa
+  // kelompok terpilih (grid header kosong) atau saat kelompok berganti dan data
+  // barunya belum datang, tabel dikosongkan.
   useEffect(() => {
-    if (allDataDetailStatusJob) {
-      const formattedRows = allDataDetailStatusJob?.data?.map((item: any) => ({
-        tglstatus: item.tglstatus,
-        id: item.id,
-        job: item.job,
-        job_nama: item.job_nama,
-        jenisorderan_id: item.jenisorderan_id,
-        jenisorder_nama: item.jenisorder_nama,
-        tglorder: item.tglorder,
-        nocontainer: item.nocontainer,
-        noseal: item.noseal,
-        shipper_id: item.shipper_id,
-        shipper_nama: item.shipper_nama,
-        nosp: item.nosp,
-        lokasistuffing: item.lokasistuffing,
-        lokasistuffing_nama: item.lokasistuffing_nama,
-        keterangan: item.keterangan,
-        modifiedby: item.modifiedby,
-        created_at: item.created_at,
-        updated_at: item.updated_at
-      }));
-
-      setRows(formattedRows);
-    } else if (!headerData?.tglstatus) {
-      setRows([]);
-    }
-  }, [allDataDetailStatusJob, headerData?.tglstatus]);
+    setRows(allDataDetailStatusJob?.data ?? []);
+    setSelectedRow(0);
+  }, [allDataDetailStatusJob]);
 
   useEffect(() => {
     const headerCells = document.querySelectorAll('.rdg-header-row .rdg-cell');
@@ -1124,16 +1024,6 @@ const GridStatusJobMasukGudang = () => {
       window.removeEventListener('mousedown', handleClickOutside);
     };
   }, []);
-
-  useEffect(() => {
-    console.log('filters', filters.filters, 'prevFilters', prevFilters.filters);
-
-    // Memastikan refetch dilakukan saat filters berubah dan headerData
-    if (headerData || filters !== prevFilters) {
-      refetch(); // Memanggil ulang API untuk mendapatkan data terbaru
-      setPrevFilters(filters); // Simpan filters terbaru
-    }
-  }, [filters, headerData, refetch]); // Dependency array termasuk filters dan refetch
 
   return (
     <div className={`flex h-[100%] w-full justify-center`}>
@@ -1196,7 +1086,6 @@ const GridStatusJobMasukGudang = () => {
           onColumnResize={onColumnResize}
           onColumnsReorder={onColumnsReorder}
           onCellKeyDown={handleKeyDown}
-          onScroll={handleScroll}
           renderers={{
             noRowsFallback: <EmptyRowsRenderer />
           }}

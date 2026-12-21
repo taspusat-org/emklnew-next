@@ -1,7 +1,9 @@
 import { GetParams } from '../types/all.type';
 import {
   IAllPengembalianKasGantung,
-  IAllPengembalianKasGantungDetail
+  IAllPengembalianKasGantungDetail,
+  IPengembalianKasGantungDetail,
+  PengembalianKasGantungHeader
 } from '../types/pengembaliankasgantung.type';
 import { buildQueryParams } from '../utils';
 import { api2 } from '../utils/AxiosInstance';
@@ -17,8 +19,12 @@ interface UpdateParams {
   fields: PengembalianKasGantungHeaderInput;
 }
 interface validationFields {
-  aksi: string;
+  aksi: 'EDIT' | 'DELETE';
   value: number | string;
+}
+export interface CheckValidationResult {
+  status: 'success' | 'failed';
+  message: string;
 }
 
 export const getPengembalianKasGantungHeaderFn = async (
@@ -38,22 +44,21 @@ export const getPengembalianKasGantungHeaderFn = async (
     if (signal?.aborted) {
       throw new Error('Request was cancelled');
     }
-    console.error('Error:', error);
-    throw new Error('Failed');
+    // Error asli (AxiosError) diteruskan: pesan & status dari backend tetap
+    // terbaca pemanggil, tidak ditukar `Error('Failed')`.
+    throw error;
   }
 };
 
+/** Satu bukti: header + seluruh rinciannya. */
 export const getPengembalianKasGantungHeaderByIdFn = async (
   id: string
-): Promise<IAllPengembalianKasGantung> => {
-  try {
-    const response = await api2.get(`/pengembaliankasgantungheader/${id}`);
-
-    return response.data;
-  } catch (error) {
-    console.error('Error:', error);
-    throw new Error('Failed');
-  }
+): Promise<{
+  data: PengembalianKasGantungHeader;
+  details: IPengembalianKasGantungDetail[];
+}> => {
+  const response = await api2.get(`/pengembaliankasgantungheader/${id}`);
+  return response.data;
 };
 
 export const getPengembalianKasGantungDetailFn = async (
@@ -90,18 +95,17 @@ export const updatePengembalianKasGantungFn = async ({
 };
 
 export const deletePengembalianKasGantung = async (id: string) => {
-  try {
-    const response = await api2.delete(`/pengembaliankasgantungheader/${id}`);
-    return response.data;
-  } catch (error) {
-    console.error('Error deleting order:', error);
-    throw error;
-  }
+  const response = await api2.delete(`/pengembaliankasgantungheader/${id}`);
+  return response.data;
 };
 
+/**
+ * EDIT mengambil kunci edit (5 menit); DELETE ditolak bila bukti sedang diedit
+ * pengguna lain. Grid memanggilnya sebelum membuka form.
+ */
 export const checkValidationPengembalianKasGantungFn = async (
   fields: validationFields
-) => {
+): Promise<CheckValidationResult> => {
   const response = await api2.post(
     `/pengembaliankasgantungheader/check-validation`,
     fields

@@ -1,68 +1,66 @@
 'use client';
-import React, { ReactElement, useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Worker, Viewer } from '@react-pdf-viewer/core';
 import '@react-pdf-viewer/core/lib/styles/index.css';
 import { pdfjs } from 'react-pdf';
-
-import {
-  defaultLayoutPlugin,
-  ToolbarProps,
-  ToolbarSlot
-} from '@react-pdf-viewer/default-layout';
 import '@react-pdf-viewer/default-layout/lib/styles/index.css';
-
-import { printPlugin, RenderPrintProps } from '@react-pdf-viewer/print';
+import { printPlugin } from '@react-pdf-viewer/print';
 import '@react-pdf-viewer/print/lib/styles/index.css';
-
-import { zoomPlugin, RenderZoomOutProps } from '@react-pdf-viewer/zoom';
+import { zoomPlugin } from '@react-pdf-viewer/zoom';
 import '@react-pdf-viewer/zoom/lib/styles/index.css';
-import { MdOutlineZoomOut } from 'react-icons/md';
-import { FaDownload, FaFileExport, FaPrint } from 'react-icons/fa';
-import { exportJenisMuatanFn } from '@/lib/apis/jenismuatan.api';
+import { useDispatch } from 'react-redux';
 import CustomPrintModal from '@/components/custom-ui/CustomPrint';
 import { HeaderPdfViewer } from '@/components/custom-ui/HeaderPdfViewer';
+import { exportRelasiFn } from '@/lib/apis/relasi.api';
+import { useAlert } from '@/lib/store/client/useAlert';
+import { setProcessed } from '@/lib/store/loadingSlice/loadingSlice';
+import { GetParams } from '@/lib/types/all.type';
+
+// sessionStorage hanya ada di browser; server snapshot null mencegah mismatch hidrasi.
+const subscribeNoop = () => () => undefined;
+const readPdfUrl = () => sessionStorage.getItem('pdfUrl');
+const readServerPdfUrl = () => null;
+
+const readSavedFilters = (): GetParams => {
+  try {
+    return JSON.parse(sessionStorage.getItem('filtersWithoutLimit') ?? '{}');
+  } catch {
+    return {};
+  }
+};
 
 const ReportMenuPage: React.FC = () => {
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
-  const [savedFilters, setSavedFilters] = useState<any>({});
+  const pdfUrl = useSyncExternalStore(
+    subscribeNoop,
+    readPdfUrl,
+    readServerPdfUrl
+  );
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const dispatch = useDispatch();
+  const { alert } = useAlert();
 
   const printPluginInstance = printPlugin();
-  const { Print } = printPluginInstance;
-
   const zoomPluginInstance = zoomPlugin();
-  const { ZoomPopover } = zoomPluginInstance;
-
-  useEffect(() => {
-    const storedPdf = sessionStorage.getItem('pdfUrl');
-    if (storedPdf) setPdfUrl(storedPdf);
-
-    const storedFilters = sessionStorage.getItem('filtersWithoutLimit');
-    if (storedFilters) {
-      try {
-        setSavedFilters(JSON.parse(storedFilters));
-      } catch {
-        setSavedFilters({});
-      }
-    }
-  }, []);
 
   const handleExport = async () => {
     try {
-      const exportPayload = { ...savedFilters };
-      const response = await exportJenisMuatanFn(exportPayload);
+      const response = await exportRelasiFn(readSavedFilters());
 
       const url = window.URL.createObjectURL(new Blob([response]));
       const link = document.createElement('a');
       link.href = url;
-      link.download = `laporan_jenismuatan_${Date.now()}.xlsx`;
+      link.download = 'laporan_relasi.xlsx';
       document.body.appendChild(link);
       link.click();
 
       window.URL.revokeObjectURL(url);
       document.body.removeChild(link);
-    } catch (error) {
-      console.error('Error exporting jenismuatan data:', error);
+    } catch {
+      alert({
+        title: 'Gagal export data relasi',
+        variant: 'danger',
+        submitText: 'OK'
+      });
     }
   };
 
@@ -70,22 +68,15 @@ const ReportMenuPage: React.FC = () => {
     setIsPrintModalOpen(true);
   };
   const layoutPluginInstance = HeaderPdfViewer(
-    handleExport, // Pass callback export dinamis
+    handleExport,
     onPrint,
-    printPluginInstance, // Pass instance print
-    zoomPluginInstance, // Pass instance zoom
+    printPluginInstance,
+    zoomPluginInstance,
     pdfUrl
   );
 
   useEffect(() => {
-    const stored = sessionStorage.getItem('pdfUrl');
-    if (stored) setPdfUrl(stored);
-  }, []);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
-    }
+    pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
   }, []);
 
   return (
@@ -198,7 +189,10 @@ const ReportMenuPage: React.FC = () => {
           {pdfUrl && (
             <CustomPrintModal
               isOpen={isPrintModalOpen}
-              onClose={() => setIsPrintModalOpen(false)}
+              onClose={() => {
+                setIsPrintModalOpen(false);
+                dispatch(setProcessed());
+              }}
               docUrl={pdfUrl ?? ''}
               showPages={true}
             />

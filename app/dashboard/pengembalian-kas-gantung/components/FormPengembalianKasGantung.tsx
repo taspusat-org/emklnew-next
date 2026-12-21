@@ -41,6 +41,7 @@ import {
 import { useGetPengembalianKasGantungDetail } from '@/lib/server/usePengembalianKasGantung';
 import { PengembalianKasGantungHeader } from '@/lib/types/pengembaliankasgantung.type';
 import { useAlert } from '@/lib/store/client/useAlert';
+import { useFormError } from '@/lib/hooks/formErrorContext';
 import { EmptyRowsRenderer } from '@/components/EmptyRows';
 import { useTheme } from 'next-themes';
 import { useShiftHorizontalScroll } from '@/hooks/use-shift-horizontal-scroll';
@@ -114,6 +115,10 @@ const FormPengembalianKasGantung = ({
     popOver // Mengoper popOver ke dalam hook
   );
   const { alert } = useAlert();
+  // Error field dari backend (mis. kas/bank tanpa format penerimaan gantung,
+  // relasi yang sudah dihapus). LookUp tidak berada di dalam FormField, jadi
+  // pesannya dioper lewat errorMessage; error zod dibaca LookUp dari forms+name.
+  const { errors: apiErrors } = useFormError();
   const [rows, setRows] = useState<KasGantungHeader[]>([]);
   function handleCellClick(args: { row: KasGantungHeader }) {
     const clickedRow = args.row;
@@ -761,6 +766,48 @@ const FormPengembalianKasGantung = ({
   ];
   const formRef = useRef<HTMLFormElement | null>(null); // Ref untuk form
 
+  /**
+   * Validasi gagal: error field header tampil di FormMessage masing-masing,
+   * tetapi tabel kas gantung tidak punya tempat pesan per sel. Tanpa alert ini
+   * SAVE terlihat tidak melakukan apa-apa. Index `details` = urutan baris
+   * yang dicentang, jadi pesannya diberi nomor bukti kas gantung, bukan nomor
+   * baris.
+   */
+  const alertDetailErrors = (errors: any) => {
+    const detailErrors = errors?.details;
+    if (!detailErrors) return;
+    const messages: string[] = [];
+    const rootMessage = detailErrors.message ?? detailErrors.root?.message;
+    if (rootMessage) messages.push(rootMessage);
+    if (Array.isArray(detailErrors)) {
+      const details = forms.getValues('details') ?? [];
+      detailErrors.forEach((rowErrors: any, index: number) => {
+        if (!rowErrors) return;
+        const kasGantung =
+          details[index]?.kasgantung_nobukti ?? details[index]?.nobukti ?? '';
+        Object.values(rowErrors).forEach((fieldError: any) => {
+          if (!fieldError?.message) return;
+          messages.push(
+            kasGantung
+              ? `${kasGantung}: ${fieldError.message}`
+              : fieldError.message
+          );
+        });
+      });
+    }
+    if (messages.length) {
+      alert({
+        title: Array.from(new Set(messages)).join(' | '),
+        variant: 'danger',
+        submitText: 'OK'
+      });
+    }
+  };
+  const submitForm = forms.handleSubmit(
+    (values: any) => onSubmit(values, false),
+    alertDetailErrors
+  );
+
   useEffect(() => {
     // Fungsi untuk menangani pergerakan fokus berdasarkan tombol
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -902,9 +949,9 @@ const FormPengembalianKasGantung = ({
     );
     const formattedTglSampai = formatDateToDDMMYYYY(lastDayOfMonth); // Format ke DD-MM-YYYY
     setTglSampai(formattedTglSampai); // Set nilai tglSampai
-
-    // Set tglbukti di form
-    forms.setValue('tglbukti', formattedTglSampai); // Or you can use formattedTglDari depending on your use case
+    // tglbukti TIDAK diisi di sini: grid mengisinya (hari ini saat Add, nilai
+    // baris saat Edit/View/Delete). Dulu effect ini menimpanya dengan akhir
+    // bulan setiap form di-mount ulang.
   }, [forms]); // Dependency array ensures it runs only once when the component is mounted
   useEffect(() => {
     if (!popOver) {
@@ -980,9 +1027,7 @@ const FormPengembalianKasGantung = ({
                 // `onSubmit` adalah handler MENTAH dari grid, jadi pembungkusan
                 // handleSubmit dilakukan di sini. Submit native (mis. ENTER di
                 // sebuah field) diperlakukan sama dengan tombol SAVE.
-                onSubmit={forms.handleSubmit((values: any) =>
-                  onSubmit(values, false)
-                )}
+                onSubmit={submitForm}
                 className="flex h-full flex-col gap-6"
               >
                 <div className="flex h-[100%] flex-col gap-2 lg:gap-3">
@@ -1087,6 +1132,9 @@ const FormPengembalianKasGantung = ({
                           }
                           inputLookupValue={forms.getValues('coakasmasuk')}
                           lookupNama={forms.getValues('coakasmasuk_nama')}
+                          forms={forms}
+                          name="coakasmasuk"
+                          errorMessage={apiErrors?.coakasmasuk}
                         />
                       ))}
                     </div>
@@ -1105,6 +1153,9 @@ const FormPengembalianKasGantung = ({
                           lookupValue={(id) => forms.setValue('relasi_id', id)}
                           inputLookupValue={forms.getValues('relasi_id')}
                           lookupNama={forms.getValues('relasi_nama')}
+                          forms={forms}
+                          name="relasi_id"
+                          errorMessage={apiErrors?.relasi_id}
                         />
                       ))}
                     </div>
@@ -1177,6 +1228,9 @@ const FormPengembalianKasGantung = ({
                               labelLookup="LOOKUP BANK"
                               inputLookupValue={forms.getValues('bank_id')}
                               lookupNama={forms.getValues('bank_nama')}
+                              forms={forms}
+                              name="bank_id"
+                              errorMessage={apiErrors?.bank_id}
                             />
                           ))}
                         </div>
@@ -1203,6 +1257,9 @@ const FormPengembalianKasGantung = ({
                               }
                               inputLookupValue={forms.getValues('alatbayar_id')}
                               lookupNama={forms.getValues('alatbayar_nama')}
+                              forms={forms}
+                              name="alatbayar_id"
+                              errorMessage={apiErrors?.alatbayar_id}
                             />
                           ))}
                         </div>
@@ -1284,7 +1341,7 @@ const FormPengembalianKasGantung = ({
         <FormFooterButtons
           mode={mode}
           onSave={() => {
-            forms.handleSubmit((values: any) => onSubmit(values, false))();
+            submitForm();
             setEditingRowId(null);
           }}
           onCancel={handleClose}

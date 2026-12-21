@@ -10,7 +10,6 @@ import IcClose from '@/public/image/x.svg';
 import { Input } from '@/components/ui/input';
 import { RootState } from '@/lib/store/store';
 import { Button } from '@/components/ui/button';
-import { api2 } from '@/lib/utils/AxiosInstance';
 import { Checkbox } from '@/components/ui/checkbox';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAlert } from '@/lib/store/client/useAlert';
@@ -56,6 +55,7 @@ import DataGrid, {
 } from 'react-data-grid';
 import {
   cancelPreviousRequest,
+  formatCurrency,
   handleContextMenu,
   loadGridConfig,
   resetGridConfig,
@@ -83,6 +83,7 @@ import {
   generatePanjarHeaderReportFn
 } from '@/lib/apis/report.api';
 import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
+import usePermissions from '@/hooks/hasPermission';
 import { useTheme } from 'next-themes';
 import { clearOnReload } from '@/lib/store/filterSlice/filterSlice';
 import { useGridRowNavigation } from '@/hooks/use-grid-row-navigation';
@@ -112,10 +113,12 @@ const GridPanjarHeader = () => {
   const { theme, resolvedTheme } = useTheme();
   const isDark = theme === 'dark' || resolvedTheme === 'dark';
   const { generateReport, generateExport } = useReportPdfContext();
+  // Subject = kelas ACO (tag controller //@PANJAR-HEADER), action = method HTTP.
+  const { hasPermission, loading: loadingPermission } = usePermissions();
   const { user } = useSelector((state: RootState) => state.auth);
   // `committed` = filter yang SUDAH di-Reload user (FilterGrid memakai pola
   // pending -> commitFilter). Grid tidak pernah membaca `pending`, jadi
-  // mengetik tanggal / memilih jenis orderan tidak memicu fetch sampai Reload.
+  // mengetik tanggal tidak memicu fetch sampai Reload.
   const { committed, onReload } = useSelector(
     (state: RootState) => state.filter
   );
@@ -134,6 +137,9 @@ const GridPanjarHeader = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [isFirstLoad, setIsFirstLoad] = useState(true);
   const [popOver, setPopOver] = useState<boolean>(false);
+  // Dinaikkan untuk me-mount ulang form (Save & Add): baris detail & nilai
+  // default add di FormPanjarHeader diinisialisasi ulang.
+  const [formKey, setFormKey] = useState(0);
   const [isDataUpdated, setIsDataUpdated] = useState(false);
   const [isAllSelected, setIsAllSelected] = useState(false);
   const [selectedRow, setSelectedRow] = useState<number>(0);
@@ -158,8 +164,7 @@ const GridPanjarHeader = () => {
     filters: {
       ...filterPanjarHeader,
       tglDari: committed.tglDari,
-      tglSampai: committed.tglSampai,
-      jenisOrderan: committed.jenisOrderan
+      tglSampai: committed.tglSampai
     }
   });
   const [prevFilters, setPrevFilters] = useState<Filter>(filters);
@@ -392,8 +397,7 @@ const GridPanjarHeader = () => {
       filters: {
         ...filterPanjarHeader,
         tglDari: prev.filters.tglDari,
-        tglSampai: prev.filters.tglSampai,
-        jenisOrderan: prev.filters.jenisOrderan
+        tglSampai: prev.filters.tglSampai
       },
       search: searchValue,
       page: 1
@@ -591,8 +595,7 @@ const GridPanjarHeader = () => {
                   filters: {
                     ...filterPanjarHeader,
                     tglDari: filters.filters.tglDari,
-                    tglSampai: filters.filters.tglSampai,
-                    jenisOrderan: filters.filters.jenisOrderan
+                    tglSampai: filters.filters.tglSampai
                   }
                 }),
                   setInputValue('');
@@ -798,14 +801,14 @@ const GridPanjarHeader = () => {
           >
             <div
               className="headers-cell h-[50%] px-8"
-              onClick={() => handleSort('jenisorder_text')}
+              onClick={() => handleSort('jenisorder_nama')}
               onContextMenu={(event) =>
                 setContextMenu(handleContextMenu(event))
               }
             >
               <p
                 className={`text-sm ${
-                  filters.sortBy === 'jenisorder_text'
+                  filters.sortBy === 'jenisorder_nama'
                     ? 'font-bold'
                     : 'font-normal'
                 }`}
@@ -813,10 +816,10 @@ const GridPanjarHeader = () => {
                 JENIS ORDERAN
               </p>
               <div className="ml-2">
-                {filters.sortBy === 'jenisorder_text' &&
+                {filters.sortBy === 'jenisorder_nama' &&
                 filters.sortDirection === 'asc' ? (
                   <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'jenisorder_text' &&
+                ) : filters.sortBy === 'jenisorder_nama' &&
                   filters.sortDirection === 'desc' ? (
                   <FaSortDown className="font-bold" />
                 ) : (
@@ -828,11 +831,11 @@ const GridPanjarHeader = () => {
             <div className="relative h-[50%] w-full px-1">
               <FilterInput
                 colKey="jenisorder_nama"
-                value={filters.filters.jenisorder_text || ''}
+                value={filters.filters.jenisorder_nama || ''}
                 onChange={(value) =>
-                  handleFilterInputChange('jenisorder_text', value)
+                  handleFilterInputChange('jenisorder_nama', value)
                 }
-                onClear={() => handleClearFilter('jenisorder_text')}
+                onClear={() => handleClearFilter('jenisorder_nama')}
                 inputRef={(el) => {
                   inputColRefs.current['jenisorder_nama'] = el;
                 }}
@@ -841,7 +844,7 @@ const GridPanjarHeader = () => {
           </div>
         ),
         renderCell: (props: any) => {
-          const columnFilter = filters.filters.jenisorder_text || '';
+          const columnFilter = filters.filters.jenisorder_nama || '';
           const cellValue = props.row.jenisorder_nama || '';
           return (
             <div
@@ -867,14 +870,14 @@ const GridPanjarHeader = () => {
           >
             <div
               className="headers-cell h-[50%] px-8"
-              onClick={() => handleSort('biayaemkl_text')}
+              onClick={() => handleSort('biayaemkl_nama')}
               onContextMenu={(event) =>
                 setContextMenu(handleContextMenu(event))
               }
             >
               <p
                 className={`text-sm ${
-                  filters.sortBy === 'biayaemkl_text'
+                  filters.sortBy === 'biayaemkl_nama'
                     ? 'font-bold'
                     : 'font-normal'
                 }`}
@@ -882,10 +885,10 @@ const GridPanjarHeader = () => {
                 BIAYA EMKL
               </p>
               <div className="ml-2">
-                {filters.sortBy === 'biayaemkl_text' &&
+                {filters.sortBy === 'biayaemkl_nama' &&
                 filters.sortDirection === 'asc' ? (
                   <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'biayaemkl_text' &&
+                ) : filters.sortBy === 'biayaemkl_nama' &&
                   filters.sortDirection === 'desc' ? (
                   <FaSortDown className="font-bold" />
                 ) : (
@@ -897,11 +900,11 @@ const GridPanjarHeader = () => {
             <div className="relative h-[50%] w-full px-1">
               <FilterInput
                 colKey="biayaemkl_nama"
-                value={filters.filters.biayaemkl_text || ''}
+                value={filters.filters.biayaemkl_nama || ''}
                 onChange={(value) =>
-                  handleFilterInputChange('biayaemkl_text', value)
+                  handleFilterInputChange('biayaemkl_nama', value)
                 }
-                onClear={() => handleClearFilter('biayaemkl_text')}
+                onClear={() => handleClearFilter('biayaemkl_nama')}
                 inputRef={(el) => {
                   inputColRefs.current['biayaemkl_nama'] = el;
                 }}
@@ -910,7 +913,7 @@ const GridPanjarHeader = () => {
           </div>
         ),
         renderCell: (props: any) => {
-          const columnFilter = filters.filters.biayaemkl_text || '';
+          const columnFilter = filters.filters.biayaemkl_nama || '';
           const cellValue = props.row.biayaemkl_nama || '';
           return (
             <div
@@ -983,6 +986,72 @@ const GridPanjarHeader = () => {
             <div
               title={cellValue}
               className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
+            >
+              {highlightText(cellValue, filters.search, columnFilter)}
+            </div>
+          );
+        }
+      },
+      {
+        key: 'total',
+        name: 'total',
+        resizable: true,
+        draggable: true,
+        width: 150,
+        headerCellClass: 'column-headers',
+        renderHeaderCell: (column: any) => (
+          <div
+            title="TOTAL"
+            className="flex h-full cursor-pointer flex-col items-center gap-1"
+          >
+            <div
+              className="headers-cell h-[50%] px-8"
+              onClick={() => handleSort('total')}
+              onContextMenu={(event) =>
+                setContextMenu(handleContextMenu(event))
+              }
+            >
+              <p
+                className={`text-sm ${
+                  filters.sortBy === 'total' ? 'font-bold' : 'font-normal'
+                }`}
+              >
+                TOTAL
+              </p>
+              <div className="ml-2">
+                {filters.sortBy === 'total' &&
+                filters.sortDirection === 'asc' ? (
+                  <FaSortUp className="font-bold" />
+                ) : filters.sortBy === 'total' &&
+                  filters.sortDirection === 'desc' ? (
+                  <FaSortDown className="font-bold" />
+                ) : (
+                  <FaSort className="text-zinc-400" />
+                )}
+              </div>
+            </div>
+
+            <div className="relative h-[50%] w-full px-1">
+              <FilterInput
+                colKey="total"
+                value={filters.filters.total || ''}
+                onChange={(value) => handleFilterInputChange('total', value)}
+                onClear={() => handleClearFilter('total')}
+                inputRef={(el) => {
+                  inputColRefs.current['total'] = el;
+                }}
+              />
+            </div>
+          </div>
+        ),
+        renderCell: (props: any) => {
+          // total = SUM nominal detail (view vpanjarheader), teks numeric pg.
+          const columnFilter = filters.filters.total || '';
+          const cellValue = formatCurrency(props.row.total ?? '0');
+          return (
+            <div
+              title={cellValue}
+              className="m-0 flex h-full cursor-pointer items-center justify-end p-0 text-sm"
             >
               {highlightText(cellValue, filters.search, columnFilter)}
             </div>
@@ -1214,10 +1283,31 @@ const GridPanjarHeader = () => {
     }));
   }, [orderedColumns, columnsWidth]);
 
+  // Form diisi SEBELUM dialog dibuka: LookUp membaca lookupNama saat mount,
+  // jadi nilai yang diisi sesudahnya membuat field jenis order/biaya kosong.
+  // Sengaja tidak lewat effect [rows, selectedRow]: refetch grid di latar
+  // belakang (mis. fokus jendela) akan menimpa isian user yang sedang diedit.
+  const fillForm = (rowData: PanjarHeader) => {
+    forms.reset({
+      id: rowData.id ?? '',
+      nobukti: rowData.nobukti ?? '',
+      tglbukti: rowData.tglbukti ?? '',
+      // id referensi = uuid v7 bertipe text: dikirim apa adanya.
+      jenisorder_id: String(rowData.jenisorder_id ?? ''),
+      jenisorder_nama: rowData.jenisorder_nama ?? '',
+      biayaemkl_id: String(rowData.biayaemkl_id ?? ''),
+      biayaemkl_nama: rowData.biayaemkl_nama ?? '',
+      keterangan: rowData.keterangan ?? '',
+      details: []
+    });
+  };
+
   const handleAdd = async () => {
-    setPopOver(true);
+    clearError();
+    forms.reset({ nobukti: '', details: [] });
     setMode('add');
-    forms.reset();
+    setFormKey((k) => k + 1);
+    setPopOver(true);
   };
 
   const handleEdit = async () => {
@@ -1237,8 +1327,11 @@ const GridPanjarHeader = () => {
           submitText: 'OK'
         });
       } else {
-        setPopOver(true);
+        clearError();
+        fillForm(rowData);
         setMode('edit');
+        setFormKey((k) => k + 1);
+        setPopOver(true);
       }
     }
   };
@@ -1317,7 +1410,9 @@ const GridPanjarHeader = () => {
               submitText: 'OK'
             });
           } else {
+            fillForm(rowData);
             setMode('delete');
+            setFormKey((k) => k + 1);
             setPopOver(true);
           }
         }
@@ -1382,10 +1477,12 @@ const GridPanjarHeader = () => {
   };
 
   const handleView = () => {
-    if (selectedRow !== null) {
-      setMode('view');
-      setPopOver(true);
-    }
+    const rowData = rows[selectedRow];
+    if (!rowData) return;
+    fillForm(rowData);
+    setMode('view');
+    setFormKey((k) => k + 1);
+    setPopOver(true);
   };
 
   const handleClose = () => {
@@ -1438,9 +1535,9 @@ const GridPanjarHeader = () => {
     await generateReport({
       label: 'Panjar',
       payload: {
-        mrtName: 'LaporanPanjar.mrt',
+        mrtName: 'PanjarHeader.mrt',
         id: rowId,
-        judullaporan: 'PT. TRANSPORINDO AGUNG SEJAHTERA'
+        judullaporan: 'LAPORAN PANJAR BIAYA'
       },
       apiFn: generatePanjarHeaderReportFn,
       // Tombol Export di toolbar viewer — memakai filter yang sama dengan
@@ -1467,7 +1564,10 @@ const GridPanjarHeader = () => {
 
     try {
       if (keepOpenModal) {
-        forms.reset();
+        // Save & Add: form di-mount ulang supaya baris detail & default add
+        // (tgl hari ini, jenis order MUATAN) terisi lagi.
+        forms.reset({ nobukti: '', details: [] });
+        setFormKey((k) => k + 1);
         setPopOver(true);
       } else {
         forms.reset();
@@ -1479,12 +1579,12 @@ const GridPanjarHeader = () => {
         // window settle, agar fokus by-id tidak tertimpa.
         suppressRefetchRef.current = true;
 
-        const response = await api2.get(
-          `/redis/get/panjarheader-page-${pageNumber}`
+        // Jendela halaman di sekitar baris yang disimpan dikirim backend di
+        // respons create/update (pagedData), urut sesuai fetchedPages. itemIndex
+        // dihitung terhadap gabungan halaman itu.
+        const loadedRows: PanjarHeader[] = fetchedPages.flatMap(
+          (page) => pagedData[page] ?? []
         );
-        const loadedRows: PanjarHeader[] = Array.isArray(response.data)
-          ? response.data
-          : [];
 
         // Fokus BERDASARKAN ID baris, bukan indexOnPage dari backend. Setelah
         // edit, posisi baris di window yang dimuat bisa berbeda dari hitungan
@@ -1629,13 +1729,9 @@ const GridPanjarHeader = () => {
         await createPanjarHeader(
           {
             ...values,
-            // id detail 0 = penanda baris BARU untuk backend. Dikirim sebagai
-            // angka, dan skema zod (FE & BE) memang menerima string|number.
-            details: values.details.map((detail: any) => ({
-              ...detail,
-              id: 0
-            })),
-            ...filters // Kirim filter ke body/payload
+            // Konteks grid (search/filters/sort/limit) dipakai backend untuk
+            // menghitung posisi baris baru (itemIndex/pagedData).
+            ...filters
           },
           {
             onSuccess: (data: any) =>
@@ -1672,7 +1768,10 @@ const GridPanjarHeader = () => {
         );
       }
     } catch (error: any) {
-      if (error?.response?.status !== 400) {
+      // Error HTTP (400 per field, 404, 409 sedang dikunci) sudah ditangani
+      // hook (error field / alert); console.error di sini memunculkan badge
+      // error Next untuk kasus yang sudah tertangani.
+      if (!error?.response) {
         console.error(error);
       }
     } finally {
@@ -2036,8 +2135,8 @@ const GridPanjarHeader = () => {
     }
   }, [rows, isFirstLoad]);
 
-  // Reload dari FilterGrid: periode / jenis orderan berubah = dataset berbeda,
-  // jadi filter kolom & window lama dibuang seluruhnya.
+  // Reload dari FilterGrid: periode berubah = dataset berbeda, jadi filter
+  // kolom & window lama dibuang seluruhnya.
   useEffect(() => {
     if (!onReload) return;
 
@@ -2047,8 +2146,7 @@ const GridPanjarHeader = () => {
       filters: {
         ...filterPanjarHeader,
         tglDari: committed.tglDari,
-        tglSampai: committed.tglSampai,
-        jenisOrderan: committed.jenisOrderan
+        tglSampai: committed.tglSampai
       }
     }));
 
@@ -2467,26 +2565,6 @@ const GridPanjarHeader = () => {
   }, []);
 
   useEffect(() => {
-    if (selectedRow !== null && rows.length > 0 && mode !== 'add') {
-      const rowData = rows[selectedRow];
-
-      forms.setValue('id', rowData?.id ?? '');
-      forms.setValue('nobukti', rowData?.nobukti ?? '');
-      forms.setValue('tglbukti', rowData?.tglbukti ?? '');
-      // jenisorder_id & biayaemkl_id adalah uuid v7 bertipe TEXT — dikirim apa
-      // adanya (String), tidak boleh diubah case-nya atau dikonversi ke angka.
-      forms.setValue('jenisorder_id', String(rowData?.jenisorder_id ?? ''));
-      forms.setValue('jenisorder_nama', rowData?.jenisorder_nama ?? '');
-      forms.setValue('biayaemkl_id', String(rowData?.biayaemkl_id ?? ''));
-      forms.setValue('biayaemkl_nama', rowData?.biayaemkl_nama ?? '');
-      forms.setValue('keterangan', rowData?.keterangan ?? '');
-    }
-    // JANGAN forms.reset() saat mode 'add' di sini: effect ini ikut ter-trigger
-    // setiap kali `rows` di-update background fetch selama modal Add terbuka,
-    // sehingga akan me-reset nilai yang baru diisi user.
-  }, [forms, selectedRow, rows, mode]);
-
-  useEffect(() => {
     columns.forEach((col) => {
       // Initialize the refs based on columns dynamically
       if (!inputColRefs.current[col.key]) {
@@ -2666,6 +2744,18 @@ const GridPanjarHeader = () => {
             onEdit={handleEdit}
             onDelete={handleDelete}
             onView={handleView}
+            disableAdd={
+              loadingPermission || !hasPermission('PANJAR-HEADER', 'POST')
+            }
+            disableEdit={
+              loadingPermission || !hasPermission('PANJAR-HEADER', 'PUT')
+            }
+            disableDelete={
+              loadingPermission || !hasPermission('PANJAR-HEADER', 'DELETE')
+            }
+            disableView={
+              loadingPermission || !hasPermission('PANJAR-HEADER', 'GET')
+            }
             rowsLength={rows.length}
             totalItems={
               allPanjarHeader ? allPanjarHeader.pagination.totalItems : 0
@@ -2724,6 +2814,7 @@ const GridPanjarHeader = () => {
         </div>
       </div>
       <FormPanjarHeader
+        key={formKey}
         mode={mode}
         forms={forms}
         popOver={popOver}

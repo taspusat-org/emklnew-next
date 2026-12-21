@@ -1,17 +1,26 @@
-import { REQUIRED_FIELD } from '@/constants/validation';
 import { z } from 'zod';
 import { dynamicRequiredMessage } from '../utils';
 
+// Aturan sama dengan DTO backend: backend tidak mentransformasi isian, jadi
+// trim & max dijaga di kedua sisi (max 100 = CreateJenisMuatanSchema backend).
 export const jenismuatanSchema = z.object({
-  // id & statusaktif menyimpan id parameter (varchar UUID), bukan angka.
-  // Jangan z.number() — lookup mengirim id berupa string sehingga z.number()
-  // menolaknya dan form gagal submit secara diam-diam (tidak bisa save).
+  // id & statusaktif menyimpan id (varchar UUID), bukan angka.
   id: z.string().nullable().optional(),
-  nama: z.string().nonempty({ message: dynamicRequiredMessage('NAMA') }), // Nama wajib diisi
+  nama: z
+    .string()
+    .trim()
+    .nonempty({ message: dynamicRequiredMessage('NAMA') })
+    .max(100, { message: 'NAMA MAKSIMAL 100 KARAKTER' }),
   keterangan: z
     .string()
-    .nonempty({ message: dynamicRequiredMessage('KETERANGAN') }), // Keterangan wajib diisi
-  statusaktif: z.string().min(1, { message: REQUIRED_FIELD }), // id parameter status aktif (varchar)
+    .trim()
+    .nonempty({ message: dynamicRequiredMessage('KETERANGAN') }),
+
+  statusaktif: z
+    .string()
+    .min(1, { message: dynamicRequiredMessage('STATUS AKTIF') }),
+
   statusaktif_text: z.string().nullable().optional()
 });
+
 export type JenisMuatanInput = z.infer<typeof jenismuatanSchema>;
