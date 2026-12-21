@@ -590,6 +590,22 @@ export const generateJenisProsesFeeExportFn = async (
   return response.data;
 };
 
+/** Cetak Laporan Shipper Prospek di background — lihat generateAlatbayarReportFn. */
+export const generateShipperProspekReportFn = async (
+  payload: ReportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/shipperprospek/report', payload);
+  return response.data;
+};
+
+/** Export Excel Shipper Prospek di background — lihat generateAlatbayarExportFn. */
+export const generateShipperProspekExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/shipperprospek/export', payload);
+  return response.data;
+};
+
 /**
  * Cetak & export User Role. Beda dengan modul master lain: userrole itu tabel
  * pivot, barisnya hanya berarti dalam konteks satu user — `userId` WAJIB ikut,

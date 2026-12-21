@@ -1641,20 +1641,21 @@ const GridDaftarbl = () => {
         // window settle, agar fokus by-id tidak tertimpa (fokus "lompat ke
         // baris 1"). Dibuka lagi via setTimeout di bawah.
         suppressRefetchRef.current = true;
-        const response = await api2.get(
-          `/redis/get/daftarbl-page-${pageNumber}`
-        );
+        // Window pasca-simpan diambil dari `pagedData` pada respons mutasi,
+        // BUKAN dari `/redis/get/<tabel>-page-<n>`: isinya sama persis, tapi
+        // cache itu best-effort — kalau Redis mati, grid kehilangan seluruh
+        // isinya sesudah SIMPAN. Pola ini mengikuti GridDaftarBank.
+        const pageRows = (p: number): IDaftarbl[] =>
+          (pagedData[String(p)] ?? []) as IDaftarbl[];
+        const loadedRows: IDaftarbl[] = fetchedPages.flatMap(pageRows);
         setRows([]);
-        setRows(response.data);
+        setRows(loadedRows);
         // Fokus BERDASARKAN ID baris, bukan indexOnPage dari backend. Setelah
         // edit, posisi baris di data window yang dimuat bisa berbeda dari
         // hitungan index backend (mis. tie-break urutan nama) sehingga fokus
         // meleset. Cari index baris (add: newItem.id, edit: updatedItem.id)
         // langsung di data yang dimuat -> selalu tepat. Fallback ke indexOnPage
         // bila id tak ketemu.
-        const loadedRows: IDaftarbl[] = Array.isArray(response.data)
-          ? response.data
-          : [];
         const focusIdx =
           focusId != null
             ? loadedRows.findIndex((r) => String(r.id) === String(focusId))

@@ -622,14 +622,16 @@ const GridJenisOrderan = () => {
       },
       {
         key: 'format_nama',
-        name: 'Format',
+        // Judul kolom mengikuti nama kolom di database (statusformat), sama
+        // seperti statusaktif -> "Status Aktif".
+        name: 'Status Format',
         resizable: true,
         draggable: true,
         width: 200,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
           <div
-            title="FORMAT"
+            title="STATUS FORMAT"
             className="flex h-full cursor-pointer flex-col items-center gap-1"
           >
             <div
