@@ -450,28 +450,6 @@ const ActionButton = ({
     return 'APPROVAL/NON';
   }, [hasApprovalPermission, hasNonApprovalPermission]);
 
-  // ⚠️ DIAGNOSTIK SEMENTARA — HAPUS setelah tombol APPROVAL ketemu masalahnya.
-  // Mencetak semua nilai yang menentukan tampil/tidaknya tombol approval.
-  console.log('### DIAG APPROVAL ###', {
-    module,
-    formattedModule,
-    authId: id ?? '(KOSONG)',
-    isLoadingPermissions,
-    hasApprovalPermission,
-    hasNonApprovalPermission,
-    showApprovalDropdown,
-    jumlahPermissions: permissions.length,
-    jumlahPermissionModulIni: permissions.filter(
-      (p: any) =>
-        String(p.subject ?? '')
-          .replace(/-/g, ' ')
-          .toUpperCase() === String(formattedModule ?? '').toUpperCase()
-    ).length,
-    jumlahDataParameter: dataParameter?.length ?? 0,
-    jumlahIsiDropdown: filteredApprovalData.length,
-    TOMBOL_TAMPIL: showApprovalDropdown && !isLoadingPermissions
-  });
-
   return (
     <div className="flex w-full flex-col justify-between lg:flex-row">
       <div className="flex w-full flex-row gap-1 overflow-scroll lg:overflow-hidden">

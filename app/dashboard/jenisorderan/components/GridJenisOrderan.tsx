@@ -622,14 +622,16 @@ const GridJenisOrderan = () => {
       },
       {
         key: 'format_nama',
-        name: 'Format',
+        // Judul kolom mengikuti nama kolom di database (statusformat), sama
+        // seperti statusaktif -> "Status Aktif".
+        name: 'Status Format',
         resizable: true,
         draggable: true,
         width: 200,
         headerCellClass: 'column-headers',
         renderHeaderCell: (column: any) => (
           <div
-            title="FORMAT"
+            title="STATUS FORMAT"
             className="flex h-full cursor-pointer flex-col items-center gap-1"
           >
             <div
@@ -644,7 +646,7 @@ const GridJenisOrderan = () => {
                   filters.sortBy === 'format_nama' ? 'font-bold' : 'font-normal'
                 }`}
               >
-                Format
+                Status Format
               </p>
               <div className="ml-2">
                 {filters.sortBy === 'format_nama' &&
@@ -2510,7 +2512,13 @@ const GridJenisOrderan = () => {
     forms.setValue('statusaktif', String(rowData?.statusaktif ?? ''));
     forms.setValue('statusaktif_text', rowData?.statusaktif_text ?? '');
     forms.setValue('statusformat', String(rowData?.statusformat ?? ''));
-    forms.setValue('statusformat_nama', rowData?.format_nama ?? '');
+    // Form membaca `statusformat_text`; menulis `statusformat_nama` di sini
+    // membuat LookUp Edit kosong walau barisnya punya format.
+    forms.setValue(
+      'statusformat_text',
+      rowData?.statusformat_text ?? rowData?.format_nama ?? ''
+    );
+    forms.setValue('text', rowData?.text ?? '');
   };
 
   useEffect(() => {

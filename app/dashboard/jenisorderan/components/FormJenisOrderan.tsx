@@ -138,7 +138,7 @@ const FormJenisOrderan = ({
                         required={true}
                         className="text-sm font-semibold"
                       >
-                        Format
+                        Status Format
                       </FormLabel>
                     </div>
                     <div className="w-full lg:w-[85%]">
@@ -147,11 +147,11 @@ const FormJenisOrderan = ({
                           { key: 'subgrp', name: 'SUB GRUP' },
                           { key: 'text', name: 'FORMAT' }
                         ]}
-                        labelLookup="FORMAT LOOKUP"
+                        labelLookup="STATUS FORMAT LOOKUP"
                         required={true}
                         selectedRequired={false}
                         endpoint="parameter?exclude=true&kelompok="
-                        label="FORMAT"
+                        label="STATUS FORMAT"
                         singleColumn={false}
                         pageSize={20}
                         showOnButton={true}

@@ -19,5 +19,8 @@
   },
   "jenis-proses-fee": {
     "statusaktif": "AKTIF"
+  },
+  "shipper-prospek": {
+    "statusaktif": "AKTIF"
   }
 }
