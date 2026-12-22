@@ -2433,6 +2433,9 @@ const GridDaftarbl = () => {
     forms.setValue('keterangan', rowData?.keterangan);
     forms.setValue('statusaktif', String(rowData?.statusaktif ?? ''));
     forms.setValue('statusaktif_text', rowData?.statusaktif_text ?? '');
+    // LookUp status aktif membaca `text`; tanpa ini baris NON AKTIF dibuka
+    // Edit dengan default AKTIF.
+    forms.setValue('text', rowData?.text ?? rowData?.statusaktif_text ?? '');
   };
 
   useEffect(() => {
