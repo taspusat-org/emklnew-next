@@ -102,7 +102,8 @@ function ReportToastItem({
     // Buka viewer dulu (blobUrl pindah ke state viewer), baru hapus toast —
     // aman karena dismissToast tidak me-revoke url-nya (khusus job pdf).
     onView({
-      url: toast.blobUrl!,
+      url: toast.blobUrl,
+      pdfPath: toast.pdfPath,
       title: toast.label,
       onExport: toast.onExport,
       textUrl: toast.textUrl,
@@ -204,7 +205,7 @@ function ReportToastItem({
           </div>
         )}
 
-        {isDone && toast.blobUrl && (
+        {isDone && (toast.blobUrl || toast.textUrl) && (
           <button
             type="button"
             onClick={isExcel ? handleDownload : handleView}
