@@ -37,6 +37,11 @@ const TIMEOUT_MESSAGE_CLIENT =
 // memang kepastian, bukan tebakan.
 const TIMEOUT_MESSAGE_SERVER =
   'PERMINTAAN MELEBIHI BATAS WAKTU DAN DIBATALKAN SERVER. DATA TIDAK TERSIMPAN, SILAKAN COBA LAGI.';
+// Request tanpa respons sama sekali padahal browser mengaku online (backend
+// mati, DNS/CORS, koneksi diputus di tengah jalan). Sama seperti timeout
+// browser: nasib datanya tidak diketahui, jadi jangan bilang "gagal".
+const UNREACHABLE_MESSAGE =
+  'SERVER TIDAK DAPAT DIHUBUNGI. PERIKSA KONEKSI, LALU PERIKSA DAFTARNYA DULU SEBELUM MENYIMPAN ULANG.';
 
 const isMutationMethod = (method?: string): boolean =>
   MUTATION_METHODS.has((method ?? '').toLowerCase());
@@ -512,11 +517,30 @@ const configureAxios = (baseURL: string): AxiosInstance => {
           store.dispatch(setProcessed());
           return Promise.reject(error);
         }
-        // Online but the request got no response (backend unreachable / CORS /
-        // DNS). This is non-fatal here: the error is propagated via
-        // Promise.reject below so each caller decides how to handle it. We log
-        // with console.warn (not console.error) so it doesn't trigger Next.js's
-        // red Console Error overlay in dev for an already-handled rejection.
+        // Browser mengaku online tapi tidak ada respons sama sekali (backend
+        // mati / CORS / DNS). Untuk MUTASI ini wajib bersuara: hook pemanggil
+        // hanya membaca error.response, yang di sini undefined, jadi tanpa
+        // alert di sini SIMPAN gagal tanpa pesan apa pun dan user mengira
+        // datanya tersimpan. Request baca tetap senyap — pemanggilnya yang
+        // memutuskan (retry / pakai cache), sama seperti cabang timeout.
+        const isMutation =
+          (
+            originalRequest as
+              | (InternalAxiosRequestConfig & { _isMutation?: boolean })
+              | undefined
+          )?._isMutation ?? isMutationMethod(originalRequest?.method);
+
+        if (isMutation) {
+          void alertStore.getState().alert({
+            title: UNREACHABLE_MESSAGE,
+            variant: 'danger',
+            submitText: 'OK'
+          });
+          store.dispatch(setProcessed());
+          return Promise.reject(error);
+        }
+        // console.warn (bukan console.error) supaya overlay merah Next.js di dev
+        // tidak muncul untuk rejection yang memang sudah ditangani pemanggil.
         console.warn('🌐 Network Error:', error.message);
       }
 

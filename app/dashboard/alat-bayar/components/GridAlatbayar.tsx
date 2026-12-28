@@ -167,9 +167,7 @@ const GridAlatbayar = () => {
     () => Math.min(...visiblePages),
     [visiblePages]
   );
-  const [pageDataCache, setPageDataCache] = useState<Map<number, IAlatBayar[]>>(
-    new Map()
-  );
+  const [pageDataCache] = useState<Map<number, IAlatBayar[]>>(new Map());
 
   const { mutateAsync: createAlatbayar, isLoading: isLoadingCreate } =
     useCreateAlatbayar();
@@ -325,7 +323,7 @@ const GridAlatbayar = () => {
   const resetBufferingCache = () => {
     setShouldBulkFetch(true);
     setBulkStartPage(1);
-    setPageDataCache(new Map());
+    new Map();
     setVisiblePages([1, 2, 3, 4, 5]);
     setIsFetching(false);
     streamBufferRef.current = new Map();
@@ -1431,11 +1429,11 @@ const GridAlatbayar = () => {
           const bufferedData = streamBufferRef.current.get(nextPage)!;
 
           // Pindahkan dari buffer ke pageDataCache
-          setPageDataCache((prev) => {
+          (prev) => {
             const updated = new Map(prev);
             updated.set(nextPage, bufferedData);
             return updated;
-          });
+          };
 
           // Hapus dari buffer (sudah masuk ke visible cache)
           streamBufferRef.current = new Map(streamBufferRef.current);
@@ -1449,11 +1447,11 @@ const GridAlatbayar = () => {
             const removedPage = prevVisible[0];
             const newPages = [...prevVisible.slice(1), nextPage];
 
-            setPageDataCache((prev) => {
+            (prev) => {
               const updated = new Map(prev);
               updated.delete(removedPage); // Langsung hapus total dari memori
               return updated;
-            });
+            };
 
             return newPages;
           });
@@ -1496,11 +1494,11 @@ const GridAlatbayar = () => {
 
           const bufferedData = streamBufferRef.current.get(prevPage)!;
 
-          setPageDataCache((prev) => {
+          (prev) => {
             const updated = new Map(prev);
             updated.set(prevPage, bufferedData);
             return updated;
-          });
+          };
 
           streamBufferRef.current = new Map(streamBufferRef.current);
           streamBufferRef.current.delete(prevPage);
@@ -1512,11 +1510,11 @@ const GridAlatbayar = () => {
             const removedPage = prevVisible[4];
             const newPages = [prevPage, ...prevVisible.slice(0, 4)];
 
-            setPageDataCache((prev) => {
+            (prev) => {
               const updated = new Map(prev);
               updated.delete(removedPage); // Langsung hapus total dari memori
               return updated;
-            });
+            };
 
             return newPages;
           });
@@ -1736,7 +1734,7 @@ const GridAlatbayar = () => {
     setIsFetching(true);
     setShouldBulkFetch(false);
     setBulkStartPage(1);
-    setPageDataCache(new Map());
+    new Map();
     streamBufferRef.current = new Map();
     prefetchingPagesRef.current = new Set();
 
@@ -1760,7 +1758,7 @@ const GridAlatbayar = () => {
         }
       });
 
-      setPageDataCache(newCache);
+      newCache;
       setVisiblePages(pagesToFetch);
       setCurrentPage(totalPages);
     } catch (err) {
