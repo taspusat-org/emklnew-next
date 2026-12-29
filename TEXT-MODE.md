@@ -49,16 +49,19 @@ Grid: generateReport({ mrtName: 'LaporanKasGantung.mrt', id, judullaporan })
 
 Backend ReportJobService:
   1. loadReportData(id)                              -> { data, detail }
-  2. render LaporanKasGantung.mrt                    -> PDF grafis
-  3. kalau LaporanKasGantungTEXT.mrt ADA:
+  2. kalau LaporanKasGantungTEXT.mrt ADA:
        render sekali + export Text + mrt-converter   -> .txt ESC/P
-  4. socket /report event report:progress status done:
+       (LaporanKasGantung.mrt BELUM dirender)
+     kalau tidak ada:
+       render LaporanKasGantung.mrt                  -> PDF grafis
+  3. socket /report event report:progress status done:
        { downloadUrl, textUrl?, paperWidthMm?, paperHeightMm?,
          linesPerPage?, cpi? }
 
-Frontend useReportPdf: unduh PDF + .txt -> ReportPdfViewer
-  tab Grafis | Text (hanya kalau textUrl ada, default Text)
-  Grafis -> @react-pdf-viewer + HeaderPdfViewer
+Frontend useReportPdf: unduh .txt (atau PDF kalau textUrl tidak ada)
+  -> ReportPdfViewer: tab Grafis | Text (hanya kalau textUrl ada, default Text)
+  Grafis -> unduh downloadUrl saat tabnya pertama dibuka; di situlah backend
+            merender PDF-nya -> @react-pdf-viewer + HeaderPdfViewer
   Text   -> ReportTextViewer: kertas grid karakter digambar dari .txt itu
             juga, jadi yang dilihat = yang dicetak. Print -> Print Agent.
 ```

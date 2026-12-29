@@ -42,6 +42,8 @@ export interface ReportToast {
   percent: number;
   status: ReportToastStatus;
   blobUrl?: string;
+  /** PDF grafis yang belum diunduh, lihat ReportViewer.pdfPath. */
+  pdfPath?: string;
   filename?: string;
   onExport?: ReportExportHandler;
   error?: string;
@@ -55,7 +57,13 @@ export interface ReportToast {
 }
 
 export interface ReportViewer {
-  url: string;
+  /** Kosong untuk laporan text mode: PDF-nya diunduh lewat pdfPath. */
+  url?: string;
+  /**
+   * Alamat unduh PDF grafis laporan text mode. Backend baru merendernya saat
+   * diunduh, dan viewer baru mengunduhnya saat tab Grafis dibuka.
+   */
+  pdfPath?: string;
   title: string;
   onExport?: ReportExportHandler;
   /**
@@ -149,6 +157,33 @@ export function useReportPdf() {
         cpi?: number;
       }
     ) => {
+      // Laporan text mode: tab Text yang pertama tampil, jadi cukup .txt-nya
+      // yang diunduh. Kegagalannya tidak membatalkan laporan: PDF grafisnya
+      // diunduh seperti biasa, cuma tab Text Mode yang tidak muncul.
+      if (textPaths?.textUrl) {
+        updateToast(jobId, { status: 'fetching', step: 'Mengunduh laporan…' });
+        try {
+          const text = await downloadReportFileFn(
+            textPaths.textUrl,
+            'text/plain'
+          );
+          updateToast(jobId, {
+            status: 'done',
+            step: 'Laporan siap!',
+            percent: 100,
+            pdfPath: downloadPath,
+            filename: text.filename?.replace(/\.txt$/i, '.pdf'),
+            textUrl: URL.createObjectURL(text.blob),
+            paper: textPaths.paper,
+            linesPerPage: textPaths.linesPerPage,
+            cpi: textPaths.cpi
+          });
+          return;
+        } catch (err) {
+          console.error('[report] gagal mengunduh berkas text mode:', err);
+        }
+      }
+
       const berkas = KIND_LABEL[kind];
       updateToast(jobId, {
         status: 'fetching',
@@ -159,34 +194,12 @@ export function useReportPdf() {
           downloadPath,
           KIND_MIME[kind]
         );
-        const blobUrl = URL.createObjectURL(blob);
-
-        // Berkas text mode diambil dari job yang SAMA. Kegagalannya tidak
-        // membatalkan laporan: PDF grafisnya tetap tampil, cuma tab Text Mode
-        // yang tidak muncul.
-        let textUrl: string | undefined;
-        if (textPaths?.textUrl) {
-          try {
-            const text = await downloadReportFileFn(
-              textPaths.textUrl,
-              'text/plain'
-            );
-            textUrl = URL.createObjectURL(text.blob);
-          } catch (err) {
-            console.error('[report] gagal mengunduh berkas text mode:', err);
-          }
-        }
-
         updateToast(jobId, {
           status: 'done',
           step: `${berkas} siap!`,
           percent: 100,
-          blobUrl,
-          filename,
-          textUrl,
-          paper: textUrl ? textPaths?.paper : undefined,
-          linesPerPage: textPaths?.linesPerPage,
-          cpi: textPaths?.cpi
+          blobUrl: URL.createObjectURL(blob),
+          filename
         });
       } catch (err: any) {
         updateToast(jobId, {

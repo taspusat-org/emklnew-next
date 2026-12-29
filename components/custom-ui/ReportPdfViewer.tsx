@@ -13,14 +13,19 @@ import { IoMdClose } from 'react-icons/io';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import CustomPrintModal from '@/components/custom-ui/CustomPrint';
 import { HeaderPdfViewer } from '@/components/custom-ui/HeaderPdfViewer';
+import ReportModeTabs from '@/components/custom-ui/ReportModeTabs';
 import ReportTextViewer from '@/components/custom-ui/ReportTextViewer';
 import { useReportTextMode } from '@/hooks/useReportTextMode';
+import { downloadReportPdfFn } from '@/lib/apis/report.api';
+import { useAlert } from '@/lib/store/client/useAlert';
 import * as pdfjs from 'pdfjs-dist/package.json';
 
 interface ReportPdfViewerProps {
   isOpen: boolean;
   onClose: () => void;
   url: string;
+  /** Alamat unduh PDF kalau `url` kosong; diunduh saat tab Grafis dibuka. */
+  pdfPath?: string;
   title?: string;
   onExport?: () => void | Promise<void>;
   /**
@@ -51,6 +56,7 @@ interface ReportPdfViewerProps {
  */
 function ReportPdfViewerContent({
   url,
+  pdfPath,
   onExport,
   onClose,
   title,
@@ -63,6 +69,7 @@ function ReportPdfViewerContent({
   showPages = true
 }: {
   url: string;
+  pdfPath?: string;
   onExport?: () => void | Promise<void>;
   onClose: () => void;
   title: string;
@@ -75,12 +82,14 @@ function ReportPdfViewerContent({
   showPages?: boolean;
 }) {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [pdfUnduhan, setPdfUnduhan] = useState('');
+  const { alert } = useAlert();
 
   const printPluginInstance = printPlugin();
   const zoomPluginInstance = zoomPlugin();
 
   const textMode = useReportTextMode({
-    pdfUrl: url,
+    pdfUrl: url || pdfUnduhan,
     textUrl,
     filename,
     paper,
@@ -90,6 +99,42 @@ function ReportPdfViewerContent({
   // Text mode tidak punya PDF: yang tampil kertas berisi grid karakter.
   const isTextMode = textMode.mode === 'text';
   const activePdfUrl = textMode.pdfUrl ?? url;
+
+  const { setMode } = textMode;
+  const perluPdf = !isTextMode && !activePdfUrl && Boolean(pdfPath);
+  useEffect(() => {
+    if (!perluPdf) return;
+
+    let batal = false;
+    downloadReportPdfFn(pdfPath!)
+      .then((blob) => {
+        if (!batal) setPdfUnduhan(URL.createObjectURL(blob));
+      })
+      .catch((err) => {
+        if (batal) return;
+        console.error('[report] gagal mengunduh PDF grafis:', err);
+        setMode('text');
+        void alert({
+          title:
+            err?.response?.status === 404
+              ? 'LAPORAN SUDAH KEDALUWARSA. SILAKAN CETAK ULANG.'
+              : 'GAGAL MEMBUAT LAPORAN GRAFIS. SILAKAN COBA LAGI.',
+          variant: 'danger',
+          submitText: 'OK'
+        });
+      });
+
+    return () => {
+      batal = true;
+    };
+  }, [perluPdf, pdfPath, setMode, alert]);
+
+  useEffect(
+    () => () => {
+      if (pdfUnduhan) URL.revokeObjectURL(pdfUnduhan);
+    },
+    [pdfUnduhan]
+  );
 
   // Cetak text mode milik ReportTextViewer (dialog pilih printernya ada di
   // sana). Ctrl+P dibajak listener global HeaderPdfViewer yang tetap hidup di
@@ -108,7 +153,7 @@ function ReportPdfViewerContent({
         printTextRef.current?.();
         return;
       }
-      setIsPrintModalOpen(true);
+      if (activePdfUrl) setIsPrintModalOpen(true);
     },
     printPluginInstance,
     zoomPluginInstance,
@@ -276,8 +321,11 @@ function ReportPdfViewerContent({
                   />
                 </Worker>
               ) : (
-                <div className="flex h-full items-center justify-center text-gray-500">
+                <div className="flex h-full flex-col items-center justify-center gap-3 text-gray-500">
                   Loading PDF…
+                  {textMode.available ? (
+                    <ReportModeTabs mode="grafis" onChange={setMode} />
+                  ) : null}
                 </div>
               )}
             </>
@@ -292,6 +340,7 @@ const ReportPdfViewer: React.FC<ReportPdfViewerProps> = ({
   isOpen,
   onClose,
   url,
+  pdfPath,
   title = 'Laporan PDF',
   onExport,
   textUrl,
@@ -331,6 +380,7 @@ const ReportPdfViewer: React.FC<ReportPdfViewerProps> = ({
       >
         <ReportPdfViewerContent
           url={url}
+          pdfPath={pdfPath}
           textUrl={textUrl}
           filename={filename}
           paper={paper}

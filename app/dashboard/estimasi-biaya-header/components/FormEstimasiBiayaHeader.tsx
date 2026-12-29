@@ -622,6 +622,7 @@ const FormEstimasiBiayaHeader = ({
                   onValueChange={(value) =>
                     handleInputChange(rowIdx, 'nominal', value)
                   }
+                  readOnly={mode === 'view' || mode === 'delete'}
                 />
               )}
             </div>
@@ -657,6 +658,7 @@ const FormEstimasiBiayaHeader = ({
                   onValueChange={(value) =>
                     handleInputChange(rowIdx, 'nilaiasuransi', value)
                   }
+                  readOnly={mode === 'view' || mode === 'delete'}
                 />
               )}
             </div>
@@ -692,6 +694,7 @@ const FormEstimasiBiayaHeader = ({
                   onValueChange={(value) =>
                     handleInputChange(rowIdx, 'nominaldisc', value)
                   }
+                  readOnly={mode === 'view' || mode === 'delete'}
                 />
               )}
             </div>
@@ -727,6 +730,7 @@ const FormEstimasiBiayaHeader = ({
                   onValueChange={(value) =>
                     handleInputChange(rowIdx, 'nominalsebelumdisc', value)
                   }
+                  readOnly={mode === 'view' || mode === 'delete'}
                 />
               )}
             </div>
@@ -762,6 +766,7 @@ const FormEstimasiBiayaHeader = ({
                   onValueChange={(value) =>
                     handleInputChange(rowIdx, 'nominaltradoluar', value)
                   }
+                  readOnly={mode === 'view' || mode === 'delete'}
                 />
               )}
             </div>
@@ -818,7 +823,7 @@ const FormEstimasiBiayaHeader = ({
       //   }
       // },
     ];
-  }, [rows]);
+  }, [rows, mode]);
 
   const columnsDetailInvoice =
     useMemo((): Column<EstimasiBiayaDetailInvoice>[] => {
@@ -1043,6 +1048,7 @@ const FormEstimasiBiayaHeader = ({
                     onValueChange={(value) =>
                       handleInputChangeDetailInvoice(rowIdx, 'nominal', value)
                     }
+                    readOnly={mode === 'view' || mode === 'delete'}
                   />
                 )}
               </div>
@@ -1050,7 +1056,7 @@ const FormEstimasiBiayaHeader = ({
           }
         }
       ];
-    }, [rowsDetailInvoice]);
+    }, [rowsDetailInvoice, mode]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {

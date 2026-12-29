@@ -655,9 +655,9 @@ const FormPengembalianPinjamanEmkl = ({ forms, mode, popOver }: any) => {
     );
     const formattedTglSampai = formatDateToDDMMYYYY(lastDayOfMonth); // Format ke DD-MM-YYYY
     setTglSampai(formattedTglSampai); // Set nilai tglSampai
-
-    // Set tglbukti di form
-    forms.setValue('tglbukti', formattedTglSampai); // Or you can use formattedTglDari depending on your use case
+    // tglbukti TIDAK diisi di sini: grid mengisinya (hari ini saat Add, nilai
+    // baris saat Edit/View/Delete). Dulu effect ini menimpanya dengan akhir
+    // bulan setiap form di-mount ulang.
   }, [forms]); // Dependency array ensures it runs only once when the component is mounted
   useEffect(() => {
     // Hanya mengupdate rows jika isReload bernilai true

@@ -52,6 +52,7 @@ export function ReportPdfProvider({ children }: { children: React.ReactNode }) {
         isOpen={viewer !== null}
         onClose={closeViewer}
         url={viewer?.url ?? ''}
+        pdfPath={viewer?.pdfPath}
         title={viewer?.title}
         onExport={viewer?.onExport}
         textUrl={viewer?.textUrl}

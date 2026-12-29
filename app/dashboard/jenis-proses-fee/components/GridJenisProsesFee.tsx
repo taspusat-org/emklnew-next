@@ -86,7 +86,10 @@ import {
   saveGridConfig
 } from '@/lib/utils';
 
-import { getJenisProsesFeeFn } from '@/lib/apis/jenisprosesfee.api';
+import {
+  checkValidationJenisProsesFeeFn,
+  getJenisProsesFeeFn
+} from '@/lib/apis/jenisprosesfee.api';
 import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
 import {
   generateJenisProsesFeeExportFn,
@@ -221,7 +224,7 @@ const GridJenisProsesFee = () => {
   const activeFilterInputRef = useRef<HTMLElement | null>(null);
   const [selectedCellKey, setSelectedCellKey] = useState<string>('nomor');
   const streamBufferRef = useRef<Map<number, JenisProsesFee[]>>(new Map());
-  const prefetchingPagesRef = useRef<Set<string>>(new Set());
+  const prefetchingPagesRef = useRef<Set<number>>(new Set());
   const STREAM_BUFFER_SIZE = 5;
   const WINDOW_SIZE = 5;
   const ROW_HEIGHT = 27;
@@ -1748,21 +1751,49 @@ const GridJenisProsesFee = () => {
     }
   };
 
-  const handleEdit = () => {
-    if (selectedRow !== null) {
-      dispatch(setClearLookup(false));
-      fillFormFromRow(rows[selectedRow]);
-      setPopOver(true);
-      setMode('edit');
+  const runCheckValidation = async (aksi: 'EDIT' | 'DELETE') => {
+    const rowData = rows[selectedRow];
+    if (!rowData) return false;
+
+    try {
+      const result = await checkValidationJenisProsesFeeFn({
+        aksi,
+        value: rowData.id
+      });
+
+      if (result.data?.status === 'failed') {
+        alert({
+          title: result.data.message,
+          variant: 'danger',
+          submitText: 'OK'
+        });
+        return false;
+      }
+
+      return true;
+    } catch (error) {
+      console.error('Error checking validation:', error);
+      alert({
+        title: 'Gagal memeriksa data, silakan coba lagi.',
+        variant: 'danger',
+        submitText: 'OK'
+      });
+      return false;
     }
   };
-  const handleDelete = () => {
-    if (selectedRow !== null) {
-      setMode('delete');
-      dispatch(setClearLookup(false));
-      fillFormFromRow(rows[selectedRow]);
-      setPopOver(true);
-    }
+  const handleEdit = async () => {
+    if (!(await runCheckValidation('EDIT'))) return;
+    dispatch(setClearLookup(false));
+    fillFormFromRow(rows[selectedRow]);
+    setPopOver(true);
+    setMode('edit');
+  };
+  const handleDelete = async () => {
+    if (!(await runCheckValidation('DELETE'))) return;
+    setMode('delete');
+    dispatch(setClearLookup(false));
+    fillFormFromRow(rows[selectedRow]);
+    setPopOver(true);
   };
   const handleView = () => {
     if (selectedRow !== null) {

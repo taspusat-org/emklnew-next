@@ -493,11 +493,20 @@ const parseFilename = (disposition?: string): string | undefined => {
   return match?.[1] ? decodeURIComponent(match[1]) : undefined;
 };
 
+/**
+ * Sama dengan batas endpoint unduh di backend: PDF laporan text mode baru
+ * dirender di dalam request ini, jadi bisa lebih lama dari unduhan biasa.
+ */
+const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
+
 export const downloadReportFileFn = async (
   downloadPath: string,
   mimeType: string
 ): Promise<{ blob: Blob; filename?: string }> => {
-  const response = await api2.get(downloadPath, { responseType: 'blob' });
+  const response = await api2.get(downloadPath, {
+    responseType: 'blob',
+    timeout: DOWNLOAD_TIMEOUT_MS
+  });
   return {
     blob: new Blob([response.data], { type: mimeType }),
     filename: parseFilename(response.headers?.['content-disposition'])

@@ -17,7 +17,6 @@ import {
   FormMessage
 } from '@/components/ui/form';
 import { setSubmitClicked } from '@/lib/store/lookupSlice/lookupSlice';
-import InputNumeric from '@/components/custom-ui/InputNumeric';
 import InputCurrency from '@/components/custom-ui/InputCurrency';
 import InputDatePicker from '@/components/custom-ui/InputDatePicker';
 
@@ -663,11 +662,9 @@ const FormShipperProspek = ({
                         </FormLabel>
                         <div className="flex flex-col lg:w-[85%]">
                           <FormControl>
-                            <InputNumeric
+                            <InputCurrency
                               value={field.value ?? ''}
-                              onValueChange={(value) =>
-                                field.onChange(value ?? '')
-                              }
+                              onValueChange={field.onChange}
                               readOnly={mode === 'view' || mode === 'delete'}
                             />
                           </FormControl>
