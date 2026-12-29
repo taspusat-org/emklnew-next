@@ -131,6 +131,7 @@ export default function LookUp({
   lookupNama,
   required,
   dataToPost,
+  inputLookupValue,
   name,
   forms,
   selectedRequired = false,
@@ -1063,6 +1064,30 @@ export default function LookUp({
     [label, postData, dataToPost, dispatch, lookupValue, onSelectRow]
   );
 
+  // Nama bisa kembar (mis. satu kapal punya beberapa schedule), jadi baris yang
+  // id-nya sudah tersimpan di form didahulukan. `percayaId` dipakai saat form
+  // baru terisi: kalau id itu tidak ada di daftar, nilai form jangan ditimpa.
+  const findRowByNama = (source: Row[], nama: string, percayaId = false) => {
+    const kembar = source.filter(
+      (row) =>
+        String(row[postData as string] ?? '').toUpperCase() ===
+        String(nama).toUpperCase()
+    );
+    const idForm = String(
+      (name && forms ? forms.getValues(name) : inputLookupValue) ?? ''
+    );
+    const cocok = kembar.find(
+      (row) =>
+        String((dataToPost ? row[dataToPost as string] : row.id) ?? '') ===
+        idForm
+    );
+    if (cocok) return cocok;
+
+    const punyaId =
+      !!name && !!forms && idForm !== '' && idForm !== String(nama);
+    return percayaId && punyaId ? undefined : kembar[0];
+  };
+
   const selectFirstRow = async (
     searchValue?: string,
     fromEnterKey: boolean = false,
@@ -1131,11 +1156,7 @@ export default function LookUp({
         setIsResolving(false);
       }
       if (newRows.length > 0) {
-        const exactRow = newRows.find(
-          (row) =>
-            String(row[postData as string] ?? '').toUpperCase() ===
-            (valueToSearch ?? '').toUpperCase()
-        );
+        const exactRow = findRowByNama(newRows, valueToSearch ?? '');
         // Di luar mode exactMatch, baris pertama tetap dipakai sebagai
         // fallback — tapi kalau ada baris yang PERSIS sama dengan isi input,
         // baris itu yang menang supaya nilai yang sedang tampil tidak
@@ -1249,7 +1270,10 @@ export default function LookUp({
   // fokus ke input — tiga hal yang tidak boleh terjadi untuk resolve latar
   // belakang atas nilai yang memang sudah dipercaya dari parent. Kalau resolve
   // gagal, input tetap menampilkan teks dari parent apa adanya.
-  const resolveLookupNama = async (namaToResolve: string) => {
+  const resolveLookupNama = async (
+    namaToResolve: string,
+    percayaId = false
+  ) => {
     if (!namaToResolve || !endpoint || type === 'local') return;
     if (resolvedNamaRef.current === namaToResolve) return;
     resolvedNamaRef.current = namaToResolve;
@@ -1265,11 +1289,7 @@ export default function LookUp({
         return;
       }
 
-      const match = fetched.find(
-        (row) =>
-          String(row[postData as string] ?? '').toUpperCase() ===
-          namaToResolve.toUpperCase()
-      );
+      const match = findRowByNama(fetched, namaToResolve, percayaId);
 
       if (!match) return;
 
@@ -1506,11 +1526,8 @@ export default function LookUp({
       // nilai yang sedang tampil ikut tertimpa/terhapus.
       const currentValue = (inputValue ?? '').trim();
       const matchedRow =
-        rows.find(
-          (row) =>
-            String(row[postData as string] ?? '').toUpperCase() ===
-            currentValue.toUpperCase()
-        ) ?? (currentValue === '' ? rows[0] : undefined);
+        findRowByNama(rows, currentValue) ??
+        (currentValue === '' ? rows[0] : undefined);
 
       if (!matchedRow) {
         dispatch(clearOpenName());
@@ -1959,9 +1976,7 @@ export default function LookUp({
     if (!hasInitializedRef.current && lookupNama) {
       setInputValue(lookupNama);
 
-      const foundRow = rows.find(
-        (row) => String(row[postData as string]) === String(lookupNama)
-      );
+      const foundRow = findRowByNama(rows, lookupNama, true);
 
       if (foundRow) {
         onSelectRow?.(foundRow);
@@ -1975,7 +1990,7 @@ export default function LookUp({
         // membuka dropdown untuk resolve dulu. Resolve sekali di background
         // supaya onSelectRow/lookupValue tetap terpanggil otomatis dengan
         // row aslinya, bukan cuma tampil sebagai teks.
-        resolveLookupNama(lookupNama);
+        resolveLookupNama(lookupNama, true);
       }
 
       hasInitializedRef.current = true;
@@ -1998,9 +2013,7 @@ export default function LookUp({
       setInputValue(lookupNama);
       setIsUnresolved(false);
 
-      const foundRow = rows.find(
-        (row) => String(row[postData as string]) === String(lookupNama)
-      );
+      const foundRow = findRowByNama(rows, lookupNama);
 
       if (foundRow) {
         onSelectRow?.(foundRow);

@@ -149,6 +149,7 @@ const InputDatePicker: React.FC<DateInputProps> = ({
             value={value}
             onChange={onChange}
             readOnly={readOnly}
+            disabled={disabled}
             onFocus={() => setIsFocused(true)}
             onBlur={(e: React.FocusEvent<HTMLInputElement>) => {
               setIsFocused(false);
