@@ -50,10 +50,7 @@ import {
   setHeaderData,
   setUrlApproval
 } from '@/lib/store/headerSlice/headerSlice';
-import {
-  clearOpenName,
-  setClearLookup
-} from '@/lib/store/lookupSlice/lookupSlice';
+import { clearOpenName } from '@/lib/store/lookupSlice/lookupSlice';
 import {
   setProcessed,
   setProcessing
@@ -4216,7 +4213,8 @@ const GridBookingMuatan = () => {
         setAddFormKey((k) => k + 1);
         setPopOver(true);
       } else {
-        dispatch(setClearLookup(true));
+        // Tanpa setClearLookup: flag itu global, JENIS ORDERAN di atas grid ikut
+        // kosong. LookUp di form sudah bersih sendiri karena dialognya ditutup.
         forms.reset(nilaiDefaultTambah());
         setPopOver(false);
       }
