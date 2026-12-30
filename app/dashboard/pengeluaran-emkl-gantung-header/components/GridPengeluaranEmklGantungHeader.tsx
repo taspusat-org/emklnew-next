@@ -92,7 +92,6 @@ import {
 } from '@/lib/apis/report.api';
 import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
 import { useTheme } from 'next-themes';
-import { useGridRowNavigation } from '@/hooks/use-grid-row-navigation';
 import {
   Select,
   SelectContent,
@@ -138,10 +137,15 @@ const GridPengeluaranEmklGantungHeader = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [isFirstLoad, setIsFirstLoad] = useState(true);
   const [popOver, setPopOver] = useState<boolean>(false);
+  const fokusTertundaRef = useRef(false);
   const [isDataUpdated, setIsDataUpdated] = useState(false);
+  // Dinaikkan setiap SAVE & ADD untuk me-remount form supaya LookUp dan baris
+  // detail mulai dari kosong lagi (pola GridTrado).
+  const [addFormKey, setAddFormKey] = useState<number>(0);
   const [isAllSelected, setIsAllSelected] = useState(false);
   const [selectedRow, setSelectedRow] = useState<number>(0);
   const [selectedCol, setSelectedCol] = useState<number>(0);
+  const [selectedCellKey, setSelectedCellKey] = useState<string>('nomor');
   const [isFilteringRows, setIsFilteringRows] = useState(false);
   const [isFetchingManually, setIsFetchingManually] = useState(false);
   const [checkedRows, setCheckedRows] = useState<Set<string>>(new Set());
@@ -214,6 +218,7 @@ const GridPengeluaranEmklGantungHeader = () => {
   const headerClearedRef = useRef(false);
   // Diisi setelah simpan: id baris yang harus difokuskan begitu data baru tiba.
   const pendingFocusIdRef = useRef<string | null>(null);
+  const suppressRefetchRef = useRef(false);
 
   const anchorSelection = (row?: PengeluaranEmklGantungHeader | null) => {
     if (!row) return;
@@ -325,6 +330,9 @@ const GridPengeluaranEmklGantungHeader = () => {
   // kelipatan WINDOW_SIZE).
   const resetBufferingCache = (startPage = 1) => {
     const logicalStartPage = Math.max(1, startPage);
+    // Data memang diminta ulang (filter/sort/Ctrl+Home) → jangan diblokir lagi
+    // oleh sisa jendela settle pasca-simpan.
+    suppressRefetchRef.current = false;
     setShouldBulkFetch(true);
     setBulkStartPage(logicalStartPage);
     setPageDataCache(new Map());
@@ -529,9 +537,6 @@ const GridPengeluaranEmklGantungHeader = () => {
     }, 1000);
   };
 
-  // PageUp/PageDown saat lazy loading — pola GridGroupbiayaextra.
-  // scrollToCell-nya yang membuat window ikut bergeser & memuat halaman
-  // berikutnya, sama seperti saat user menggulung dengan mouse.
   // Ctrl+Home — bangun ulang window dari halaman 1.
   const handleGoToFirstPage = useCallback(() => {
     jumpToFirstRef.current = true;
@@ -594,16 +599,6 @@ const GridPengeluaranEmklGantungHeader = () => {
       setIsFetching(false);
     }
   }, [totalPages, filters]);
-
-  const { handleKeyDownCapture } = useGridRowNavigation({
-    rowCount: rows.length,
-    gridRef,
-    selectedRowRef,
-    setSelectedRow,
-    searchInputRef: inputRef,
-    onGoToFirstPage: handleGoToFirstPage,
-    onGoToLastPage: handleGoToLastPage
-  });
 
   const columns = useMemo((): Column<PengeluaranEmklGantungHeader>[] => {
     return [
@@ -1509,6 +1504,226 @@ const GridPengeluaranEmklGantungHeader = () => {
     }));
   }, [orderedColumns, columnsWidth]);
 
+  const moveSelectionBy = useCallback(
+    (delta: number, focusBackTo?: HTMLElement | null) => {
+      if (rows.length === 0) return;
+
+      interactionModeRef.current = 'keyboard';
+
+      const nextRow = Math.min(
+        Math.max(selectedRowRef.current + delta, 0),
+        rows.length - 1
+      );
+      selectedRowRef.current = nextRow;
+
+      const idxFromKey = finalColumns.findIndex(
+        (c) => c.key === selectedCellKey
+      );
+      const idx = idxFromKey >= 0 ? idxFromKey : 0;
+
+      gridRef.current?.scrollToCell?.({ rowIdx: nextRow, idx });
+      gridRef.current?.selectCell?.({ rowIdx: nextRow, idx });
+
+      if (focusBackTo && typeof window !== 'undefined') {
+        const start =
+          focusBackTo instanceof HTMLInputElement
+            ? focusBackTo.selectionStart
+            : null;
+        const end =
+          focusBackTo instanceof HTMLInputElement
+            ? focusBackTo.selectionEnd
+            : null;
+
+        window.requestAnimationFrame(() => {
+          if (!document.contains(focusBackTo)) return;
+          focusBackTo.focus({ preventScroll: true });
+          if (
+            focusBackTo instanceof HTMLInputElement &&
+            start !== null &&
+            end !== null
+          ) {
+            focusBackTo.setSelectionRange(start, end);
+          }
+        });
+      }
+    },
+    [rows.length, finalColumns, selectedCellKey]
+  );
+
+  const moveSelectionColumnBy = useCallback(
+    (delta: number, focusBackTo?: HTMLElement | null) => {
+      if (rows.length === 0) return;
+      if (finalColumns.length === 0) return;
+
+      const currentIdxFromKey = finalColumns.findIndex(
+        (c) => c.key === selectedCellKey
+      );
+      const currentIdx = currentIdxFromKey >= 0 ? currentIdxFromKey : 0;
+
+      const nextIdx = Math.min(
+        Math.max(currentIdx + delta, 0),
+        finalColumns.length - 1
+      );
+
+      const nextKey = finalColumns[nextIdx]?.key;
+      if (nextKey) setSelectedCellKey(String(nextKey));
+
+      const rowIdx = Math.min(
+        Math.max(selectedRowRef.current, 0),
+        rows.length - 1
+      );
+
+      gridRef.current?.scrollToCell?.({ rowIdx, idx: nextIdx });
+      gridRef.current?.selectCell?.({ rowIdx, idx: nextIdx });
+
+      if (focusBackTo && typeof window !== 'undefined') {
+        const start =
+          focusBackTo instanceof HTMLInputElement
+            ? focusBackTo.selectionStart
+            : null;
+        const end =
+          focusBackTo instanceof HTMLInputElement
+            ? focusBackTo.selectionEnd
+            : null;
+
+        window.requestAnimationFrame(() => {
+          if (!document.contains(focusBackTo)) return;
+          focusBackTo.focus({ preventScroll: true });
+          if (
+            focusBackTo instanceof HTMLInputElement &&
+            start !== null &&
+            end !== null
+          ) {
+            focusBackTo.setSelectionRange(start, end);
+          }
+        });
+      }
+    },
+    [rows.length, finalColumns, selectedCellKey]
+  );
+  const selectColumnEdge = useCallback(
+    (edge: 'first' | 'last', focusBackTo?: HTMLElement | null) => {
+      if (rows.length === 0) return;
+      if (finalColumns.length === 0) return;
+
+      const nextIdx = edge === 'first' ? 0 : finalColumns.length - 1;
+      const nextKey = finalColumns[nextIdx]?.key;
+      if (nextKey) setSelectedCellKey(String(nextKey));
+
+      const rowIdx = Math.min(
+        Math.max(selectedRowRef.current, 0),
+        rows.length - 1
+      );
+
+      gridRef.current?.scrollToCell?.({ rowIdx, idx: nextIdx });
+      gridRef.current?.selectCell?.({ rowIdx, idx: nextIdx });
+
+      if (focusBackTo && typeof window !== 'undefined') {
+        const start =
+          focusBackTo instanceof HTMLInputElement
+            ? focusBackTo.selectionStart
+            : null;
+        const end =
+          focusBackTo instanceof HTMLInputElement
+            ? focusBackTo.selectionEnd
+            : null;
+
+        window.requestAnimationFrame(() => {
+          if (!document.contains(focusBackTo)) return;
+          focusBackTo.focus({ preventScroll: true });
+          if (
+            focusBackTo instanceof HTMLInputElement &&
+            start !== null &&
+            end !== null
+          ) {
+            focusBackTo.setSelectionRange(start, end);
+          }
+        });
+      }
+    },
+    [rows.length, finalColumns]
+  );
+
+  const handleGridInputNavigationKeyDownCapture = useCallback(
+    (event: React.KeyboardEvent<HTMLElement>) => {
+      const target = event.target as HTMLElement | null;
+
+      if (
+        event.key === 'ArrowDown' ||
+        event.key === 'ArrowUp' ||
+        event.key === 'PageDown' ||
+        event.key === 'PageUp'
+      ) {
+        interactionModeRef.current = 'keyboard';
+      }
+
+      if (event.ctrlKey && event.key === 'Home') {
+        event.preventDefault();
+        event.stopPropagation();
+        handleGoToFirstPage();
+        return;
+      }
+
+      if (event.ctrlKey && event.key === 'End') {
+        event.preventDefault();
+        event.stopPropagation();
+        handleGoToLastPage();
+        return;
+      }
+
+      const isFilterInput =
+        target instanceof HTMLElement &&
+        target.classList.contains('filter-input');
+      const isGlobalSearchInput =
+        !!inputRef.current && target === inputRef.current;
+
+      if (!isFilterInput && !isGlobalSearchInput) return;
+
+      const visibleRowCount = 8;
+
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        event.stopPropagation();
+        moveSelectionBy(1, target);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        event.stopPropagation();
+        moveSelectionBy(-1, target);
+      } else if (event.key === 'PageDown') {
+        event.preventDefault();
+        event.stopPropagation();
+        moveSelectionBy(visibleRowCount, target);
+      } else if (event.key === 'PageUp') {
+        event.preventDefault();
+        event.stopPropagation();
+        moveSelectionBy(-visibleRowCount, target);
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        event.stopPropagation();
+        moveSelectionColumnBy(1, target);
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        event.stopPropagation();
+        moveSelectionColumnBy(-1, target);
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        event.stopPropagation();
+        selectColumnEdge('first', target);
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        event.stopPropagation();
+        selectColumnEdge('last', target);
+      }
+    },
+    [
+      moveSelectionBy,
+      moveSelectionColumnBy,
+      selectColumnEdge,
+      handleGoToFirstPage,
+      handleGoToLastPage
+    ]
+  );
+
   const handleAdd = async () => {
     setPopOver(true);
     setMode('add');
@@ -1737,80 +1952,109 @@ const GridPengeluaranEmklGantungHeader = () => {
     });
   };
 
+  // SAVE & ADD: form masih terbuka, jadi grid tidak boleh merebut fokusnya
+  // (blur TGL BUKTI di tengah commit melempar galat). Sel dipilih saat ditutup.
+  useEffect(() => {
+    if (popOver || !fokusTertundaRef.current) return;
+    fokusTertundaRef.current = false;
+    setTimeout(() => {
+      gridRef.current?.selectCell?.({ rowIdx: selectedRowRef.current, idx: 1 });
+    }, 200);
+  }, [popOver]);
+
   const onSuccess = async (
-    indexOnPage: any,
-    pageNumber: any,
-    keepOpenModal: any = false,
-    savedId?: any
+    indexOnPage: number,
+    fetchedPages: number[],
+    pagedData: Record<string, PengeluaranEmklGantungHeader[]>,
+    pageNumber: number,
+    keepOpenModal = false,
+    focusId: string | null = null
   ) => {
     dispatch(setClearLookup(true));
     clearError();
 
+    fokusTertundaRef.current = keepOpenModal;
     try {
       if (keepOpenModal) {
         forms.reset();
+        setAddFormKey((k) => k + 1);
         setPopOver(true);
       } else {
         forms.reset();
         setPopOver(false);
+      }
 
-        if (mode !== 'delete') {
-          // Bangun ulang window dari halaman tempat baris hasil simpan berada.
-          // Cache lama dibuang supaya tidak bercampur dengan data pasca-mutasi.
-          //
-          // `indexOnPage` sebenarnya dataIndex dari backend: index ABSOLUT di
-          // seluruh daftar terfilter (findIndex atas hasil findAll limit 0),
-          // BUKAN index di dalam halaman. Rumus lama memperlakukannya sebagai
-          // index-per-halaman lalu menambahkan lagi offset halaman, sehingga
-          // untuk baris ke-1001 menghasilkan rowIdx 1000 — jauh di luar window
-          // dan fokusnya meleset.
-          const absoluteIndex = Math.max(0, Number(indexOnPage) || 0);
-          const pageOfRow = Math.max(1, Number(pageNumber) || 1);
+      if (mode !== 'delete') {
+        // Window pasca-simpan diambil dari `pagedData` di respons mutasi.
+        // Selama settle, hasil refetch diabaikan supaya fokus tidak tertimpa.
+        suppressRefetchRef.current = true;
 
-          // Window dibuat berakhir DI halaman baris tersebut. Kalau memakai
-          // window yang selalu dimulai di kelipatan WINDOW_SIZE, baris yang
-          // jatuh di halaman terakhir menghasilkan window berisi satu baris
-          // saja — dan karena tidak ada scrollbar, user tidak bisa scroll ke
-          // atas untuk melihat data sebelumnya.
-          const logicalStartPage = Math.max(1, pageOfRow - WINDOW_SIZE + 1);
-          const rowIdxInWindow = Math.max(
-            0,
-            absoluteIndex - (logicalStartPage - 1) * filters.limit
-          );
+        const loadedRows: PengeluaranEmklGantungHeader[] = (
+          fetchedPages ?? []
+        ).flatMap((page) => pagedData?.[String(page)] ?? []);
 
-          // Fokus baris hasil simpan dikunci lewat ID, bukan cuma index.
-          // Antara sekarang dan datangnya data baru, `rows` MASIH berisi window
-          // lama — kalau hanya mengandalkan index, effect dispatch akan
-          // menjangkar ke baris lama di posisi itu, lalu detail memuat data
-          // milik BL yang salah (biasanya BL dummy tanpa detail → grid detail
-          // kosong sampai user mengklik header). Pola pendingFocusIdRef ini
-          // sama dengan GridPengeluaranHeader.
-          pendingFocusIdRef.current = savedId != null ? String(savedId) : null;
-
-          setCurrentPage(pageOfRow);
-          resetBufferingCache(logicalStartPage);
-          setSelectedRow(rowIdxInWindow);
-          selectedRowRef.current = rowIdxInWindow;
-
-          setTimeout(() => {
-            gridRef?.current?.scrollToCell?.({
-              rowIdx: rowIdxInWindow,
-              idx: 1
-            });
-            gridRef?.current?.selectCell({
-              rowIdx: rowIdxInWindow,
-              idx: 1
-            });
-          }, 200);
+        // Kosong = posisi gagal dihitung atau tidak ada baris yang lolos
+        // filter: muat ulang dari halaman 1.
+        if (loadedRows.length === 0) {
+          setCurrentPage(1);
+          resetBufferingCache(1);
+          return;
         }
 
-        setIsDataUpdated(false);
+        // Fokus BERDASARKAN ID baris; index dari backend hanya cadangan kalau
+        // barisnya tidak lolos filter yang sedang aktif.
+        const focusIdx =
+          focusId != null
+            ? loadedRows.findIndex((r) => String(r.id) === String(focusId))
+            : -1;
+        const targetIndex =
+          focusIdx >= 0
+            ? focusIdx
+            : Math.min(Math.max(indexOnPage, 0), loadedRows.length - 1);
+
+        // Row Combiner memfokuskan baris ini lalu menjangkarnya. Tidak
+        // di-assert ulang seperti di GridTrado: selama ref ini terisi, header
+        // tidak dikirim ke grid detail.
+        pendingFocusIdRef.current = focusIdx >= 0 ? String(focusId) : null;
+        clearSelectionAnchor();
+
+        setRows(loadedRows);
+        setVisiblePages(fetchedPages);
+        setSelectedRow(targetIndex);
+        selectedRowRef.current = targetIndex;
+        setPageDataCache(
+          new Map(
+            Object.entries(pagedData).map(([key, value]) => [
+              Number(key),
+              value
+            ])
+          )
+        );
+        setCurrentPage(pageNumber);
+        setTotalPages((prev) => Math.max(prev, ...fetchedPages));
+        setShouldBulkFetch(false);
+        setIsFetching(false);
+        setIsTransitioning(false);
+        // Hasil prefetch lama dibuang: urutannya sudah bergeser.
+        streamBufferRef.current = new Map();
+        prefetchingPagesRef.current = new Set();
+
+        setTimeout(() => {
+          gridRef?.current?.scrollToCell?.({ rowIdx: targetIndex, idx: 1 });
+          if (!fokusTertundaRef.current) {
+            gridRef?.current?.selectCell({ rowIdx: targetIndex, idx: 1 });
+          }
+        }, 200);
+
+        setTimeout(() => {
+          suppressRefetchRef.current = false;
+        }, 1000);
       }
     } catch (error) {
       console.error('Error during onSuccess:', error);
-      setIsDataUpdated(false);
+      suppressRefetchRef.current = false;
+      pendingFocusIdRef.current = null;
     } finally {
-      // dispatch(setClearLookup(false));
       setIsDataUpdated(false);
     }
   };
@@ -1884,8 +2128,11 @@ const GridPengeluaranEmklGantungHeader = () => {
 
   const onSubmit = async (
     values: PengeluaranemklgantungheaderHeaderInput,
-    keepOpenModal = false
+    keepOpenModalArg: unknown = false
   ) => {
+    // Submit native (ENTER) mengirim objek event di argumen kedua; hanya tombol
+    // SAVE & ADD yang mengirim true.
+    const keepOpenModal = keepOpenModalArg === true;
     clearError();
     const selectedRowId = getSelectedRowData()?.id;
     try {
@@ -1970,7 +2217,9 @@ const GridPengeluaranEmklGantungHeader = () => {
           {
             onSuccess: (data) =>
               onSuccess(
-                data.dataIndex,
+                data.itemIndex,
+                data.fetchedPages,
+                data.pagedData,
                 data.pageNumber,
                 keepOpenModal,
                 data.newItem?.id
@@ -1992,7 +2241,9 @@ const GridPengeluaranEmklGantungHeader = () => {
           {
             onSuccess: (data) =>
               onSuccess(
-                data.dataIndex,
+                data.itemIndex,
+                data.fetchedPages,
+                data.pagedData,
                 data.pageNumber,
                 false,
                 data.updatedData?.id ?? selectedRowId
@@ -2216,6 +2467,7 @@ const GridPengeluaranEmklGantungHeader = () => {
           setIsFetching(true);
           setIsTransitioning(true);
           hasAdjustedScrollRef.current = false;
+          suppressRefetchRef.current = false;
           setCurrentPage(nextPage);
         }
       }
@@ -2268,6 +2520,7 @@ const GridPengeluaranEmklGantungHeader = () => {
           hasAdjustedScrollRef.current = false;
           // Reset dulu supaya setCurrentPage(prevPage) pasti memicu refetch
           // walau nilainya sama dengan currentPage saat ini.
+          suppressRefetchRef.current = false;
           setCurrentPage(0);
           setTimeout(() => setCurrentPage(prevPage), 0);
         }
@@ -2391,7 +2644,12 @@ const GridPengeluaranEmklGantungHeader = () => {
 
   // 1. Bulk Fetch — sekali ambil WINDOW_SIZE halaman, lalu dipecah ke cache.
   useEffect(() => {
-    if (!shouldBulkFetch || !allPengeluaranEmklGantungHeader || isDataUpdated) {
+    if (
+      !shouldBulkFetch ||
+      !allPengeluaranEmklGantungHeader ||
+      isDataUpdated ||
+      suppressRefetchRef.current
+    ) {
       return;
     }
 
@@ -2459,7 +2717,14 @@ const GridPengeluaranEmklGantungHeader = () => {
   // 2. Pagination Fetch — hasil fetch satu halaman (buffer miss) masuk cache
   //    dan window digeser satu langkah.
   useEffect(() => {
-    if (shouldBulkFetch || isDataUpdated || isFetchingManually) return;
+    if (
+      shouldBulkFetch ||
+      isDataUpdated ||
+      isFetchingManually ||
+      suppressRefetchRef.current
+    ) {
+      return;
+    }
     if (!allPengeluaranEmklGantungHeader) return;
 
     const newRows = allPengeluaranEmklGantungHeader.data || [];
@@ -2572,7 +2837,9 @@ const GridPengeluaranEmklGantungHeader = () => {
 
         setTimeout(() => {
           gridRef.current?.scrollToCell?.({ rowIdx: idx, idx: 1 });
-          gridRef.current?.selectCell?.({ rowIdx: idx, idx: 1 });
+          if (!fokusTertundaRef.current) {
+            gridRef.current?.selectCell?.({ rowIdx: idx, idx: 1 });
+          }
         }, 50);
         return;
       }
@@ -2853,19 +3120,7 @@ const GridPengeluaranEmklGantungHeader = () => {
       // PageUp/PageDown ditangkap di pembungkus, bukan di <DataGrid>:
       // react-data-grid tidak meneruskan prop DOM sembarangan, dan input
       // filter/search menelan event keyboard-nya sendiri.
-      onKeyDownCapture={(event) => {
-        // Tandai modalitas dulu, baru navigasi baris. handleKeyDownCapture
-        // yang benar-benar memindah baris saat fokus di input filter/search.
-        if (
-          event.key === 'ArrowDown' ||
-          event.key === 'ArrowUp' ||
-          event.key === 'PageDown' ||
-          event.key === 'PageUp'
-        ) {
-          interactionModeRef.current = 'keyboard';
-        }
-        handleKeyDownCapture(event);
-      }}
+      onKeyDownCapture={handleGridInputNavigationKeyDownCapture}
       onWheelCapture={() => {
         interactionModeRef.current = 'pointer';
       }}
@@ -2969,6 +3224,7 @@ const GridPengeluaranEmklGantungHeader = () => {
           onCellKeyDown={handleKeyDown}
           onScroll={handleScroll}
           onSelectedCellChange={(args) => {
+            setSelectedCellKey(args.column.key);
             selectedCellIdxRef.current = finalColumns.findIndex(
               (c) => c.key === args.column.key
             );
@@ -3044,6 +3300,7 @@ const GridPengeluaranEmklGantungHeader = () => {
         </div>
       </div>
       <FormPengeluaranEmklGantung
+        key={addFormKey}
         mode={mode}
         forms={forms}
         popOver={popOver}

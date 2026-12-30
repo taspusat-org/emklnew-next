@@ -2089,13 +2089,6 @@ const FormBlHeader = ({
             }
             onSubmit(true);
             dispatch(setSubmitClicked(true));
-            setReloadForm(false);
-            setRows([]);
-            setRowsDetailRincian([]);
-            setRowsRincianBiaya([]);
-            setScheduleValue('');
-            setEditingRowId(0);
-            setEditingRowDetailRincianId(0);
           }}
           onCancel={handleClose}
           isLoadingCreate={isLoadingCreate}

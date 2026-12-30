@@ -256,12 +256,9 @@ const FormPengembalianPinjamanEmkl = ({ forms, mode, popOver }: any) => {
   }
   const summaryRows = useMemo((): readonly SummaryRow[] => {
     // Recalculate totalSisa and totalNominal
+    // `sisa` sudah disesuaikan handleInputChange saat nominal diubah.
     const totalSisa = rows.reduce(
-      (acc, row) =>
-        acc +
-        (row.sisa
-          ? parseCurrency(String(row.sisa)) - parseCurrency(row.nominal ?? '0')
-          : 0),
+      (acc, row) => acc + (row.sisa ? parseCurrency(String(row.sisa)) : 0),
       0
     );
 

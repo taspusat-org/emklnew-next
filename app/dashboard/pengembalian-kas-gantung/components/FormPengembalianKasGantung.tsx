@@ -358,14 +358,20 @@ const FormPengembalianKasGantung = ({
     totalNominal: string;
   }
 
+  // Di luar Add, `sisa` dari backend sudah dikurangi pembayaran bukti ini
+  // (old_nominal), jadi harus dikembalikan dulu sebelum dikurangi nominal.
+  const hitungSisa = (row: any) =>
+    Math.round(
+      (parseCurrency(row.sisa ?? '') +
+        parseCurrency(row.old_nominal ?? '') -
+        parseCurrency(row.nominal ?? '')) *
+        100
+    ) / 100;
+
   const summaryRows = useMemo((): readonly SummaryRow[] => {
     // Recalculate totalSisa and totalNominal
     const totalSisa = filteredRows.reduce(
-      (acc, row) =>
-        acc +
-        (row.sisa
-          ? parseCurrency(String(row.sisa)) - parseCurrency(row.nominal ?? '0')
-          : 0),
+      (acc, row) => acc + (row.sisa ? hitungSisa(row) : 0),
       0
     );
 
@@ -559,9 +565,7 @@ const FormPengembalianKasGantung = ({
         ),
         name: 'sisa',
         renderCell: (props: any) => {
-          const parsedNominal = parseCurrency(props.row.nominal);
-          const newSisa =
-            parseCurrency(props.row.sisa) - (parsedNominal ? parsedNominal : 0);
+          const newSisa = hitungSisa(props.row);
 
           if (newSisa < 0) {
             alert({
@@ -583,12 +587,7 @@ const FormPengembalianKasGantung = ({
                 />
               ))} */}
 
-              {highlightText(
-                mode !== 'add'
-                  ? formatCurrency(props.row.sisa)
-                  : formatCurrency(newSisa) || '',
-                filters.sisa
-              )}
+              {highlightText(formatCurrency(newSisa) || '', filters.sisa)}
             </div>
           );
         },
@@ -913,6 +912,7 @@ const FormPengembalianKasGantung = ({
           dataDetail?.map((row: KasGantungHeader) => ({
             ...row,
             id: Number(row.id),
+            old_nominal: row.nominal,
             nominal: row.nominal ?? '' // Jika nominal tidak ada, set default ke ""
           })) || [];
         setRows(newRows);

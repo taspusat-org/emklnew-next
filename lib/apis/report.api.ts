@@ -232,6 +232,14 @@ export const generateJenisOrderanExportFn = async (
   return response.data;
 };
 
+/** Export Excel Trado di background — lihat generateAlatbayarExportFn. */
+export const generateTradoExportFn = async (
+  payload: ExportJobPayload
+): Promise<ReportJobResponse> => {
+  const response = await api2.post('/trado/export', payload);
+  return response.data;
+};
+
 /** Cetak laporan Alat Bayar di background — lihat generateGroupbiayaextraReportFn. */
 export const generateAlatbayarReportFn = async (
   payload: ReportJobPayload

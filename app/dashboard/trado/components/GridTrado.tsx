@@ -33,7 +33,14 @@ import {
 
 import { useSelector } from 'react-redux';
 import { RootState } from '@/lib/store/store';
-import { FaPrint, FaSort, FaSortDown, FaSortUp, FaTimes } from 'react-icons/fa';
+import {
+  FaFileExport,
+  FaPrint,
+  FaSort,
+  FaSortDown,
+  FaSortUp,
+  FaTimes
+} from 'react-icons/fa';
 import { Input } from '@/components/ui/input';
 import { api2 } from '@/lib/utils/AxiosInstance';
 import { useRouter } from 'next/navigation';
@@ -78,7 +85,10 @@ import {
 
 import { getTradoFn } from '@/lib/apis/trado.api';
 import { useReportPdfContext } from '@/hooks/ReportPdfProvider';
-import { generateTradoReportFn } from '@/lib/apis/report.api';
+import {
+  generateTradoExportFn,
+  generateTradoReportFn
+} from '@/lib/apis/report.api';
 
 interface Filter {
   page: number;
@@ -189,7 +199,7 @@ const GridTrado = () => {
   const [isAllSelected, setIsAllSelected] = useState(false);
   const { alert } = useAlert();
   const { user, cabang_id } = useSelector((state: RootState) => state.auth);
-  const { generateReport } = useReportPdfContext();
+  const { generateReport, generateExport } = useReportPdfContext();
   const getLookup = useSelector((state: RootState) => state.lookup.data);
   const selectedRowRef = useRef<number>(0);
   useEffect(() => {
@@ -1725,6 +1735,21 @@ const GridTrado = () => {
     }
   };
 
+  const handleExportExcel = async () => {
+    const { page, limit, ...filtersWithoutLimit } = filters;
+
+    await generateExport({
+      label: 'Export Trado',
+      payload: {
+        search: filtersWithoutLimit.search,
+        filters: filtersWithoutLimit.filters,
+        sortBy: filtersWithoutLimit.sortBy,
+        sortDirection: filtersWithoutLimit.sortDirection
+      },
+      apiFn: generateTradoExportFn
+    });
+  };
+
   const handleReport = async () => {
     await generateReport({
       label: 'Trado',
@@ -1736,7 +1761,9 @@ const GridTrado = () => {
         sortDirection: filters.sortDirection,
         judullaporan: 'Laporan Trado'
       },
-      apiFn: generateTradoReportFn
+      apiFn: generateTradoReportFn,
+      // Tombol Export di viewer memakai filter grid yang sama.
+      onExport: () => handleExportExcel()
     });
   };
 
@@ -2383,6 +2410,12 @@ const GridTrado = () => {
                 icon: <FaPrint />,
                 onClick: () => handleReport(),
                 className: 'bg-cyan-500 hover:bg-cyan-700'
+              },
+              {
+                label: 'Export',
+                icon: <FaFileExport />,
+                onClick: () => handleExportExcel(),
+                className: 'bg-green-600 hover:bg-green-700'
               }
             ]}
           />

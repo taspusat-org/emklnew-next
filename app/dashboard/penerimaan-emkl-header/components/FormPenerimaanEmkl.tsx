@@ -266,6 +266,10 @@ const FormPenerimaanEmkl = ({
                           );
                           dispatch(setSelectedPenerimaanEmklNama(val?.nama));
                           forms.setValue('format', val?.format ?? null);
+                          forms.setValue(
+                            'penerimaanemkl_id',
+                            val?.id != null ? String(val.id) : null
+                          );
                           forms.setValue('coakredit', val?.coakredit);
                         }}
                         onClear={() => {
@@ -283,12 +287,12 @@ const FormPenerimaanEmkl = ({
         </div>
         <FormFooterButtons
           mode={mode}
-          onSave={onSubmit}
+          onSave={() => onSubmit(false)}
+          onSaveAndAdd={() => onSubmit(true)}
           onCancel={handleClose}
           isLoadingCreate={isLoadingCreate}
           isLoadingUpdate={isLoadingUpdate}
           isLoadingDelete={isLoadingDelete}
-          hideSaveAndAdd
         />
       </DialogContent>
     </Dialog>

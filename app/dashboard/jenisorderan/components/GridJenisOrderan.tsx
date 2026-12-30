@@ -106,6 +106,7 @@ interface Filter {
     updated_at: string;
 
     format_nama?: string;
+    statusformat?: string;
     statusaktif?: string;
     modifiedby?: string;
   };
@@ -118,6 +119,7 @@ const emptyFilters = {
   keterangan: '',
   statusaktif: '',
   format_nama: '',
+  statusformat: '',
   modifiedby: '',
   created_at: '',
   updated_at: ''
@@ -287,6 +289,7 @@ const GridJenisOrderan = () => {
       nama: '',
       keterangan: '',
       format_nama: '',
+      statusformat: '',
       created_at: '',
       updated_at: '',
       statusaktif: '',
@@ -358,6 +361,7 @@ const GridJenisOrderan = () => {
                       nama: '',
                       keterangan: '',
                       format_nama: '',
+                      statusformat: '',
                       created_at: '',
                       updated_at: '',
                       statusaktif: '',
@@ -621,7 +625,7 @@ const GridJenisOrderan = () => {
         }
       },
       {
-        key: 'format_nama',
+        key: 'statusformat',
         // Judul kolom mengikuti nama kolom di database (statusformat), sama
         // seperti statusaktif -> "Status Aktif".
         name: 'Status Format',
@@ -636,23 +640,25 @@ const GridJenisOrderan = () => {
           >
             <div
               className="headers-cell h-[50%] px-8"
-              onClick={() => handleSort('format_nama')}
+              onClick={() => handleSort('statusformat')}
               onContextMenu={(event) =>
                 setContextMenu(handleContextMenu(event))
               }
             >
               <p
                 className={`text-sm ${
-                  filters.sortBy === 'format_nama' ? 'font-bold' : 'font-normal'
+                  filters.sortBy === 'statusformat'
+                    ? 'font-bold'
+                    : 'font-normal'
                 }`}
               >
                 Status Format
               </p>
               <div className="ml-2">
-                {filters.sortBy === 'format_nama' &&
+                {filters.sortBy === 'statusformat' &&
                 filters.sortDirection === 'asc' ? (
                   <FaSortUp className="font-bold" />
-                ) : filters.sortBy === 'format_nama' &&
+                ) : filters.sortBy === 'statusformat' &&
                   filters.sortDirection === 'desc' ? (
                   <FaSortDown className="font-bold" />
                 ) : (
@@ -661,29 +667,30 @@ const GridJenisOrderan = () => {
               </div>
             </div>
             <div className="relative h-[50%] w-full px-1">
-              <FilterInput
-                colKey="format_nama"
-                value={filters.filters.format_nama || ''}
+              <FilterOptions
+                columnKey={column.column.key}
+                endpoint="parameter"
+                value="id"
+                label="text"
+                // Daftar pilihannya sama dengan lookup STATUS FORMAT di form.
+                filterBy={{ exclude: 'true', kelompok: '' }}
+                selectedValue={filters.filters.statusformat}
                 onChange={(value) =>
-                  handleFilterInputChange('format_nama', value)
+                  handleFilterInputChange('statusformat', value)
                 }
-                onClear={() => handleClearFilter('format_nama')}
-                inputRef={(el) => {
-                  inputColRefs.current['format_nama'] = el;
-                }}
               />
             </div>
           </div>
         ),
         renderCell: (props: any) => {
-          const columnFilter = filters.filters.format_nama || '';
+          // Filter kolom ini berisi id parameter, bukan teks.
           const cellValue = props.row.format_nama || '';
           return (
             <div
               title={cellValue}
               className="m-0 flex h-full cursor-pointer items-center p-0 text-sm"
             >
-              {highlightText(cellValue, filters.search, columnFilter)}
+              {highlightText(cellValue, filters.search, '')}
             </div>
           );
         }
@@ -1024,6 +1031,7 @@ const GridJenisOrderan = () => {
         nama: '',
         keterangan: '',
         format_nama: '',
+        statusformat: '',
         created_at: '',
         updated_at: '',
         statusaktif: '',

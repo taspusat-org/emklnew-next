@@ -1394,12 +1394,6 @@ const FormShippingInstruction = ({
           onSaveAndAdd={() => {
             onSubmit(true);
             dispatch(setSubmitClicked(true));
-            setReloadForm(false);
-            setRows([]);
-            resetTreeState();
-            setScheduleValue('');
-            setDaftarBlValue(0);
-            setEditingRowId(0);
           }}
           onCancel={handleClose}
           isLoadingCreate={isLoadingCreate}

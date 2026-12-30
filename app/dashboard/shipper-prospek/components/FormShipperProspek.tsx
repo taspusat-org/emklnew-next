@@ -256,17 +256,17 @@ const FormShipperProspek = ({
                         required={false}
                         className="text-sm font-semibold"
                       >
-                        SHIPPER INDUK
+                        PARENTSHIPPER
                       </FormLabel>
                     </div>
                     <div className="w-full lg:w-[85%]">
                       <LookUp
                         columns={[{ key: 'nama', name: 'NAMA' }]}
-                        labelLookup="SHIPPERINDUK LOOKUP"
+                        labelLookup="PARENTSHIPPER LOOKUP"
                         required={false}
                         selectedRequired={false}
                         endpoint="shipper"
-                        label="SHIPPER INDUK"
+                        label="PARENTSHIPPER"
                         singleColumn={true}
                         pageSize={20}
                         showOnButton={true}

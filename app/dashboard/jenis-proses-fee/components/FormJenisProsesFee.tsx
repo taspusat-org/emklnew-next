@@ -229,13 +229,10 @@ const FormJenisProsesFee = ({
                           key={index}
                           {...props}
                           lookupValue={(id) =>
-                            forms.setValue('statusaktif', id)
+                            forms.setValue('statusaktif', String(id ?? ''))
                           }
-                          onSelectRow={(val) =>
-                            forms.setValue('statusaktif_text', val.text)
-                          }
-                          inputLookupValue={forms.getValues('statusaktif')}
                           lookupNama={forms.getValues('statusaktif_text')}
+                          disabled={mode === 'view' || mode === 'delete'}
                         />
                       ))}
                     </div>
