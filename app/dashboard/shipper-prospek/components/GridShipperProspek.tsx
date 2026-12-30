@@ -618,14 +618,14 @@ const GridShipperProspek = () => {
       },
       {
         key: 'parentshipper_id',
-        name: 'Shipper Induk',
+        name: 'Parentshipper',
         resizable: true,
         draggable: true,
         headerCellClass: 'column-headers',
         width: 200,
         renderHeaderCell: () => (
           <div
-            title="SHIPPER INDUK"
+            title="PARENTSHIPPER"
             className="flex h-full cursor-pointer flex-col items-center gap-1"
           >
             <div
@@ -642,7 +642,7 @@ const GridShipperProspek = () => {
                     : 'font-normal'
                 }`}
               >
-                Shipper Induk
+                Parentshipper
               </p>
               <div className="ml-2">
                 {filters.sortBy === 'parentshipper_id' &&

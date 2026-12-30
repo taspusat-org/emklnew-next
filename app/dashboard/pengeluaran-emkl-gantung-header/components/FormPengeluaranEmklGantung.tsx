@@ -857,12 +857,12 @@ const FormPengeluaranEmklGantung = ({
         </div>
         <FormFooterButtons
           mode={mode}
-          onSave={onSubmit}
+          onSave={() => onSubmit(false)}
+          onSaveAndAdd={() => onSubmit(true)}
           onCancel={handleClose}
           isLoadingCreate={isLoadingCreate}
           isLoadingUpdate={isLoadingUpdate}
           isLoadingDelete={isLoadingDelete}
-          hideSaveAndAdd
         />
       </DialogContent>
     </Dialog>

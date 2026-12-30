@@ -35,6 +35,7 @@ export const penerimaanemklheaderHeaderSchema = z.object({
   nowarkat: z.string().nullable(),
   // format = penerimaanemkl.format = varchar(200) UUID parameter, bukan number.
   format: z.string().nullable().optional(),
+  penerimaanemkl_id: z.string().nullable().optional(),
   coakredit: z.string().nullable().optional(),
   // Pesan ditulis sendiri: bawaan zod berbunyi "Array must contain at least 1
   // element(s)", istilah programmer yang tidak berarti apa-apa bagi user.

@@ -311,7 +311,7 @@ const FormBookingMuatan = ({
         { key: 'voyberangkat', name: 'VOY BERANGKAT' }
       ],
       labelLookup: 'SCHEDULE KAPAL LOOKUP',
-      required: true,
+      required: false,
       selectedRequired: false,
       endpoint: 'schedule-kapal',
       label: 'SCHEDULE KAPAL',
@@ -327,7 +327,7 @@ const FormBookingMuatan = ({
     {
       columns: [{ key: 'nama', name: 'NAMA' }],
       labelLookup: 'PELAYARAN LOOKUP',
-      required: true,
+      required: false,
       selectedRequired: false,
       endpoint: 'pelayaran',
       label: 'PELAYARAN',
@@ -375,7 +375,7 @@ const FormBookingMuatan = ({
     {
       columns: [{ key: 'nama', name: 'NAMA' }],
       labelLookup: 'TRADO LOOKUP',
-      required: true,
+      required: false,
       selectedRequired: false,
       endpoint: 'trado',
       label: 'TRADO',
@@ -391,7 +391,7 @@ const FormBookingMuatan = ({
     {
       columns: [{ key: 'nama', name: 'NAMA' }],
       labelLookup: 'GANDENGAN LOOKUP',
-      required: true,
+      required: false,
       selectedRequired: false,
       endpoint: 'gandengan',
       label: 'GANDENGAN',
@@ -407,7 +407,7 @@ const FormBookingMuatan = ({
     {
       columns: [{ key: 'keterangan', name: 'NAMA' }],
       labelLookup: 'HARGA TRUCKING LOOKUP',
-      required: true,
+      required: false,
       selectedRequired: false,
       endpoint: 'hargatrucking',
       label: 'HARGA TRUCKING',
@@ -423,7 +423,7 @@ const FormBookingMuatan = ({
     {
       columns: [{ key: 'nama', name: 'NAMA' }],
       labelLookup: 'EMKL LAIN LOOKUP',
-      required: true,
+      required: false,
       selectedRequired: false,
       endpoint: 'emkl',
       label: 'EMKL',
@@ -439,7 +439,7 @@ const FormBookingMuatan = ({
     {
       columns: [{ key: 'nama', name: 'NAMA' }],
       labelLookup: 'DAFTAR BL LOOKUP',
-      required: true,
+      required: false,
       selectedRequired: false,
       endpoint: 'daftarbl',
       label: 'DAFTAR BL',

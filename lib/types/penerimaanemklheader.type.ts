@@ -20,6 +20,7 @@ export interface PenerimaanEmklHeader {
   hutang_nobukti: string | null;
   statusformat: string | null;
   statusformat_nama: string | null;
+  penerimaanemkl_id: string | null;
   info: string | null;
   modifiedby: string | null;
   created_at: string;

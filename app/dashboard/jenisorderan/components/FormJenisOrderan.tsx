@@ -161,7 +161,7 @@ const FormJenisOrderan = ({
                           forms.setValue('statusformat', String(id ?? ''));
                         }}
                         onSelectRow={(val) =>
-                          forms.setValue('statusformat_text', val.text)
+                          forms.setValue('statusformat_uuid', val.uuid)
                         }
                         lookupNama={forms.getValues('statusformat_text')}
                         disabled={mode === 'view' || mode === 'delete'}
