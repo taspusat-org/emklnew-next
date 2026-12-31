@@ -7,6 +7,7 @@ import React, {
   useLayoutEffect,
   useCallback
 } from 'react';
+import { flushSync } from 'react-dom';
 import 'react-data-grid/lib/styles.scss';
 
 import DataGrid, {
@@ -165,10 +166,6 @@ const GridDaftarbl = () => {
   const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const pendingScrollAdjustment = useRef<number>(0);
   const [visiblePages, setVisiblePages] = useState<number[]>([1, 2, 3, 4, 5]);
-  const minVisiblePage = useMemo(
-    () => Math.min(...visiblePages),
-    [visiblePages]
-  );
   const [pageDataCache, setPageDataCache] = useState<Map<number, IDaftarbl[]>>(
     new Map()
   );
@@ -203,6 +200,9 @@ const GridDaftarbl = () => {
 
   const [isFetchingManually, setIsFetchingManually] = useState(false);
   const [rows, setRows] = useState<IDaftarbl[]>([]);
+  // Ikut `rows`, bukan `visiblePages`: visiblePages berubah satu render lebih
+  // dulu, sehingga nomor baris sempat meleset satu halaman saat window bergeser.
+  const minVisiblePage = useMemo(() => Math.min(...visiblePages), [rows]);
   const [isDataUpdated, setIsDataUpdated] = useState(false);
   const resizeDebounceTimeout = useRef<NodeJS.Timeout | null>(null); // Timer debounce untuk resize
   const prevPageRef = useRef(currentPage);
@@ -1947,6 +1947,11 @@ const GridDaftarbl = () => {
     }
   };
 
+  const filtersRef = useRef(filters);
+  useEffect(() => {
+    filtersRef.current = filters;
+  }, [filters]);
+
   const prefetchPages = useCallback(
     async (
       pagesToFetch: number[],
@@ -1979,6 +1984,10 @@ const GridDaftarbl = () => {
               page: pageNum,
               limit: filters.limit
             });
+
+            // Filter/urutan sudah berganti selama menunggu: halaman ini milik
+            // daftar lama, jangan sampai masuk ke daftar yang baru.
+            if (filtersRef.current !== filters) return;
 
             if (data?.data && data.data.length > 0) {
               streamBufferRef.current = new Map(streamBufferRef.current);
@@ -2312,12 +2321,14 @@ const GridDaftarbl = () => {
             inputToRestore.focus({ preventScroll: true });
             requestAnimationFrame(() => {
               gridRef.current?.scrollToCell?.({ rowIdx: 0, idx: targetIdx });
-              gridRef.current?.selectCell?.({ rowIdx: 0, idx: targetIdx });
-              requestAnimationFrame(() => {
-                if (inputToRestore && document.contains(inputToRestore)) {
-                  inputToRestore.focus({ preventScroll: true });
-                }
+              // Fokus langsung dikembalikan: kalau ditunda satu frame, huruf yang
+              // sedang diketik masuk ke sel grid dan hilang dari filter.
+              flushSync(() => {
+                gridRef.current?.selectCell?.({ rowIdx: 0, idx: targetIdx });
               });
+              if (document.contains(inputToRestore)) {
+                inputToRestore.focus({ preventScroll: true });
+              }
             });
           } else {
             gridRef.current?.scrollToCell?.({ rowIdx: 0, idx: targetIdx });

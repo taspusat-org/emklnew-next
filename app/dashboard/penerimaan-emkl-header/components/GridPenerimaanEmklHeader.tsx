@@ -362,7 +362,10 @@ const GridPenerimaanEmklHeader = () => {
   } = useDeletePenerimaanEmklHeader();
 
   const forms = useForm<PenerimaanemklheaderHeaderInput>({
-    resolver: zodResolver(penerimaanemklheaderHeaderSchema),
+    resolver:
+      mode === 'delete'
+        ? undefined
+        : zodResolver(penerimaanemklheaderHeaderSchema),
     mode: 'onSubmit',
     defaultValues: {
       nobukti: '',

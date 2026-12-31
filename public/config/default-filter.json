@@ -1,12 +1,12 @@
 {
   "daftarbl": {
-    "statusaktif": "AKTIF"
+    "statusaktif": ""
   },
   "divisi": {
-    "statusaktif": "AKTIF"
+    "statusaktif": ""
   },
   "jenisorderan": {
-    "statusaktif": "AKTIF"
+    "statusaktif": ""
   },
   "bl-header": {
     "statuspisahbl": ""
@@ -15,12 +15,12 @@
     "statusppn": ""
   },
   "trado": {
-    "statusaktif": "AKTIF"
+    "statusaktif": ""
   },
   "jenis-proses-fee": {
-    "statusaktif": "AKTIF"
+    "statusaktif": ""
   },
   "shipper-prospek": {
-    "statusaktif": "AKTIF"
+    "statusaktif": ""
   }
 }

@@ -199,7 +199,7 @@ const FilterOptions: React.FC<SelectOptionProps> = ({
       <SelectTrigger className="filter-select z-[999999] mr-1 h-8 w-full cursor-pointer overflow-hidden rounded-none border border-input-border bg-background-input p-1 text-xs font-thin ">
         <SelectValue>{selectedLabel}</SelectValue>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className="max-h-[var(--radix-select-content-available-height)]">
         <SelectGroup>
           {options.map((option, idx) => (
             <SelectItem

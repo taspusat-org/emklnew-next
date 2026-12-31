@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import InputMask from '@mona-health/react-input-mask';
 import { Calendar } from '@/components/ui/calendar';
 import { FaCalendarAlt } from 'react-icons/fa';
@@ -71,19 +71,6 @@ const InputDatePicker: React.FC<DateInputProps> = ({
   const maskRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const focusMaskedInput = useCallback(() => {
-    setIsFocused(true);
-    if (typeof window === 'undefined') return;
-    window.requestAnimationFrame(() => {
-      const inputEl =
-        maskRef.current ??
-        (containerRef.current?.querySelector(
-          'input'
-        ) as HTMLInputElement | null);
-      inputEl?.focus({ preventScroll: true });
-    });
-  }, []);
-
   const displayValue = formatDisplayValue(value);
   const showDisplayOverlay =
     !isFocused && !disabled && !readOnly && displayValue !== null;
@@ -115,17 +102,7 @@ const InputDatePicker: React.FC<DateInputProps> = ({
         >
           {showDisplayOverlay && (
             <div
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                focusMaskedInput();
-              }}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                focusMaskedInput();
-              }}
-              className="z-5 absolute inset-0 flex cursor-text select-none items-center rounded-sm bg-background-input px-3 text-sm text-input-text"
+              className="z-5 pointer-events-none absolute inset-0 flex select-none items-center rounded-sm bg-background-input px-3 text-sm text-input-text"
               style={{ right: showCalendar ? '36px' : '0' }}
             >
               {displayValue}
