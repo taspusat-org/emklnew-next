@@ -1999,6 +1999,13 @@ export default function LookUp({
   }, [lookupNama, rows]);
 
   useEffect(() => {
+    // Kotaknya sudah dikosongkan pengguna sendiri. Tanpa ditandai di sini,
+    // efek di bawah mengosongkannya lagi dan menghapus huruf yang baru diketik.
+    if (hasInitializedRef.current && deleteClicked && !lookupNama) {
+      prevLookupNamaRef.current = lookupNama;
+      return;
+    }
+
     if (!hasInitializedRef.current || isUserTypingRef.current) {
       return;
     }
